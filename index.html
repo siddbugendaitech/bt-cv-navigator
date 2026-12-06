@@ -105,7 +105,17 @@
   #navdist{font-size:26px;font-weight:800;line-height:1.1}
   #navmsg{font-size:17px;font-weight:600;opacity:.95}
 
-  body.nav #navbot{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:60;background:#12223F;border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom));align-items:center;gap:10px}
+  body.nav #navbot{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:62;background:#12223F;border-top:1px solid var(--line);padding:18px 16px calc(12px + env(safe-area-inset-bottom));align-items:center;gap:10px;border-radius:16px 16px 0 0;touch-action:none}
+  .grab{position:absolute;top:6px;left:50%;transform:translateX(-50%);width:44px;height:5px;border-radius:3px;background:#5B6B8C}
+  #navsheet{display:none}
+  body.nav #navsheet.open{display:block;position:fixed;left:0;right:0;bottom:calc(76px + env(safe-area-inset-bottom));z-index:61;background:#12223F;border-top:1px solid var(--line);
+    border-radius:16px 16px 0 0;padding:20px 14px 10px;max-height:52vh;overflow-y:auto;box-shadow:0 -8px 24px rgba(0,0,0,.45)}
+  #navsheet h3{margin:0 0 8px;font-size:17px}
+  .brrow{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line)}
+  .brrow .dot{width:16px;height:16px;border-radius:50%;flex:none}
+  .brrow .clr{font-size:20px;font-weight:800;min-width:66px}
+  .brrow .what{flex:1;font-size:13px;line-height:1.3}
+  .brrow .ahead{font-size:15px;font-weight:700;white-space:nowrap;border:none;padding:0}
   #navbot .eta{flex:1}
   #navEta{font-size:24px;font-weight:800;color:#3DDC97}
   #navbot button{padding:12px 14px;font-size:15px;font-weight:600}
@@ -292,7 +302,8 @@
   <button id="replbtn" aria-label="Report">⚠️</button>
   <div id="repsheet"><h3>What do you see? <span class="note">(reported where you are now)</span></h3><div id="repgrid"></div>
     <button id="repcancel" style="width:100%;margin-top:12px">Cancel</button></div>
-  <div id="navbot"><div class="eta"><div id="navEta">—</div><div id="navrem" class="note">—</div></div>
+  <div id="navsheet"><div class="grab"></div><h3>🌉 Upcoming bridges</h3><div id="navbr"></div></div>
+  <div id="navbot"><div class="grab" id="navgrab"></div><div class="eta"><div id="navEta">—</div><div id="navrem" class="note">—</div></div>
     <button id="navvoice">🔊</button><button id="navcenter">◎</button><button id="navexit">✕ Exit</button></div>
   <div id="speedo"></div>
   <div id="map">
@@ -850,6 +861,7 @@ async function bridges(truckCoords, carCoords){
     bridgeMarkers.push(m);
     items.push({ clr, level, col, onT, onC, facility, feature, c, m, sure });
   });
+  state.brAll = items.filter(x => x.onT).map(x => ({ lon:x.c[0], lat:x.c[1], clr:x.clr, level:x.level, col:x.col, sure:x.sure, facility:x.facility, feature:x.feature }));
   state.brItems = items.filter(x => x.onT && x.level !== 'green' && x.sure).map(x => ({ lon:x.c[0], lat:x.c[1], kind:'🌉', col:x.col,
     name: (x.level === 'red' ? 'LOW BRIDGE ' : 'Tight bridge ') + ftin(x.clr), info: x.level === 'red' ? 'Lower than your truck' : 'Less than 1 ft to spare', danger: x.level === 'red' }));
   items.sort((a, b) => a.clr - b.clr);
@@ -1291,6 +1303,8 @@ function navLoad(r){
   nav.route = r; nav.coords = r.coords; nav.cum = cumKm(r.coords); nav.total = nav.cum[nav.cum.length - 1];
   nav.ins = r.ins && r.ins.length ? r.ins : [{ off: r.meters, msg:'Arrive at your destination', man:'ARRIVE' }];
   nav.spoken = {}; nav.lanes = r.lanes || []; nav.limits = r.limits || [];
+  nav.br = (state.brAll || []).map(b => { const pr = project([b.lon, b.lat]); return { ...b, at: pr.km, off: pr.off }; })
+    .filter(b => b.off <= 0.15).sort((a, b) => a.at - b.at);
   map.getSource('truck').setData(line(r.coords));
 }
 function navMarker(p, bearing){
@@ -1311,6 +1325,8 @@ function navUpdate(p, gpsHeading, speed){
   const offLimit = walking() ? 0.035 : 0.06;
   if (pr.off > offLimit && Date.now() - nav.lastReroute > 12000) { navReroute(p); return; }
   const bearing = gpsHeading != null && !isNaN(gpsHeading) && (speed || 0) > 1 ? gpsHeading : pr.bearing;
+  nav.km = pr.km;
+  if ($('navsheet').classList.contains('open')) renderNavBridges();
   const mph = speed != null && speed >= 0 ? Math.round(speed * 2.23694) : null;
   $('speedo').innerHTML = `<b>${mph != null ? mph : '–'}</b>mph`;
   // speed limit where I am (TomTom extended guidance)
@@ -1423,7 +1439,7 @@ function navExit(){
   try { speechSynthesis.cancel(); } catch(_){}
   if (nav.wake) { nav.wake.release().catch(() => {}); nav.wake = null; }
   if (nav.marker) { nav.marker.remove(); nav.marker = null; }
-  document.body.classList.remove('nav'); $('repsheet').classList.remove('open');
+  document.body.classList.remove('nav'); $('repsheet').classList.remove('open'); $('navsheet').classList.remove('open');
   setTimeout(() => { map.resize(); map.easeTo({ pitch:0, bearing:0, zoom:13, duration:800 }); }, 50);
 }
 // Report while driving: big buttons, placed where the truck is now
@@ -1442,6 +1458,37 @@ Object.entries(TYPES).forEach(([k, t]) => {
 });
 $('replbtn').onclick = () => $('repsheet').classList.add('open');
 $('repcancel').onclick = () => $('repsheet').classList.remove('open');
+
+// Swipe up (or tap) the bottom bar: list of upcoming bridges with clearance and colour
+function renderNavBridges(){
+  const H = ((+$('hft').value || 0) + (+$('hin').value || 0) / 12) * 0.3048;
+  const ahead = (nav.br || []).filter(b => b.at >= (nav.km || 0) - 0.03);
+  if (!$('lyr-br').checked) { $('navbr').innerHTML = '<div class="note">Bridge layer is off (turn on "Bridge clearances" in Map layers).</div>'; return; }
+  if (!ahead.length) { $('navbr').innerHTML = '<div class="note">No bridges with a height limit ahead on this route.</div>'; return; }
+  $('navbr').innerHTML = `<div class="note" style="margin-bottom:4px">Your truck: ${ftin(H)} · ${ahead.length} bridge${ahead.length === 1 ? '' : 's'} ahead</div>` +
+    ahead.slice(0, 40).map(b => {
+      const d = (b.at - (nav.km || 0)) / 1.609344;
+      const tag = b.level === 'red' ? '<b style="color:#FF5A5A">Too low</b>' : b.level === 'orange' ? '<b style="color:#FFC53D">Tight, under 1 ft spare</b>' : '<b style="color:#3DDC97">Safe</b>';
+      return `<div class="brrow"><span class="dot" style="background:${b.sure ? b.col : 'transparent'};border:${b.sure ? 'none' : '3px dashed ' + b.col}"></span>
+        <span class="clr" style="color:${b.col}">${ftin(b.clr)}</span>
+        <span class="what">${tag}${b.sure ? '' : ' <span class="note">(not confirmed under route)</span>'}<br><span class="note">${b.facility} over ${b.feature}</span></span>
+        <span class="ahead">${d < 0.1 ? 'now' : d.toFixed(1) + ' mi'}</span></div>`;
+    }).join('');
+}
+function navSheet(open){
+  $('navsheet').classList.toggle('open', open);
+  if (open) renderNavBridges();
+}
+$('navgrab').onclick = () => navSheet(!$('navsheet').classList.contains('open'));
+$('navbot').querySelector('.eta').onclick = () => navSheet(!$('navsheet').classList.contains('open'));
+(() => {   // swipe up on the bottom bar to open, swipe down on bar or sheet to close
+  let y0 = null;
+  const start = e => { y0 = e.touches[0].clientY; }, end = e => {
+    if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null;
+    if (dy < -25) navSheet(true); else if (dy > 25) navSheet(false);
+  };
+  ['navbot', 'navsheet'].forEach(id => { $(id).addEventListener('touchstart', start, { passive:true }); $(id).addEventListener('touchend', end); });
+})();
 
 $('navstart').onclick = () => navStart('gps');
 $('navdemo').onclick = () => navStart('demo');
