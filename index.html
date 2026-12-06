@@ -439,12 +439,17 @@ function setBaseTiles(){
   if (fl && fl.setTiles) fl.setTiles([flowUrl()]);
 }
 map.on('load', () => {
-  for (const id of ['car','truck']){
+  for (const id of ['car','truck','alts']){
     map.addSource(id, { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
   }
   map.addSource('flow', { type:'raster', tileSize:256, tiles:[flowUrl()] });
   map.addLayer({ id:'flow', type:'raster', source:'flow', layout:{ visibility:'none' }, paint:{ 'raster-opacity':.85 } });
   map.addLayer({ id:'car', type:'line', source:'car', paint:{ 'line-color':'#FF8A3D','line-width':4,'line-dasharray':[2,1.5],'line-opacity':.9 } });
+  map.addLayer({ id:'alts-hit', type:'line', source:'alts', paint:{ 'line-color':'#000','line-width':22,'line-opacity':0.01 } });
+  map.addLayer({ id:'alts', type:'line', source:'alts', paint:{ 'line-color':'#8A98B3','line-width':5,'line-opacity':.85 } });
+  map.on('click', 'alts-hit', e => { const f = e.features && e.features[0]; if (f && f.properties.idx != null && !state.placing) selectRoute(+f.properties.idx); });
+  map.on('mouseenter', 'alts-hit', () => map.getCanvas().style.cursor = 'pointer');
+  map.on('mouseleave', 'alts-hit', () => map.getCanvas().style.cursor = '');
   map.addLayer({ id:'truck-glow', type:'line', source:'truck', paint:{ 'line-color':'#2F8CFF','line-width':12,'line-opacity':.25 } });
   map.addLayer({ id:'truck', type:'line', source:'truck', paint:{ 'line-color':'#5CD3FF','line-width':5 } });
   map.addSource('over', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
@@ -559,14 +564,15 @@ function bridgeRelation(p, roads){
 }
 
 let extOk = true;   // lanes + speed limits ("extended guidance"); switched off if the key doesn't include them
-async function route(a, b, params, withIns){
+async function route(a, b, params, withIns, alts){
   const qs = new URLSearchParams({ key:key(), routeType:'fastest', traffic:'false', ...params,
     ...(withIns ? { instructionsType:'text', language:'en-US' } : {}) });
   const ext = withIns && extOk;
   if (ext) { qs.append('sectionType', 'lanes'); qs.append('sectionType', 'speedLimit'); }
+  if (alts) qs.set('maxAlternatives', String(alts));
   const url = `https://api.tomtom.com/routing/1/calculateRoute/${a.lat},${a.lon}:${b.lat},${b.lon}/json?${qs}`;
   const r = await fetch(url);
-  if (!r.ok && ext && (r.status === 400 || r.status === 403)) { extOk = false; return route(a, b, params, withIns); }
+  if (!r.ok && ext && (r.status === 400 || r.status === 403)) { extOk = false; return route(a, b, params, withIns, alts); }
   if (!r.ok) {
     let m = '';
     try {
@@ -576,7 +582,11 @@ async function route(a, b, params, withIns){
     const e = new Error(m || ('HTTP ' + r.status)); e.status = r.status; throw e;
   }
   const j = await r.json();
-  const rt = j.routes[0];
+  const all = j.routes.map(parseRoute);
+  const main = all[0]; main.alts = all.slice(1);
+  return main;
+}
+function parseRoute(rt){
   const coords = rt.legs.flatMap(l => l.points.map(p => [p.longitude, p.latitude]));
   const ins = ((rt.guidance && rt.guidance.instructions) || []).map(i => ({ off:i.routeOffsetInMeters, msg:i.message || '', man:i.maneuver || '',
     street:i.street || '', pi: i.pointIndex, nums: i.roadNumbers || [] }));
@@ -604,13 +614,14 @@ $('go').onclick = async () => {
   $('rescard').style.display = 'none'; $('wxcard').style.display = 'none'; $('inccard').style.display = 'none'; $('tscard').style.display = 'none';
   if (typeof navExit === 'function' && nav.on) navExit(); $('navbtns').style.display = 'none';
   simStop(true); state.trip = null; $('simcard').style.display = 'none'; state.brItems = []; state.incItems = [];
+  map.getSource('alts').setData({ type:'FeatureCollection', features:[] }); state.routes = []; state.sel = 0;
   state.routeCoords = null; clearPois(); $('brkcard').style.display = 'none'; $('aiout').innerHTML = ''; clearBridges(); clearParking(); clearHos(); $('hoscard').style.display = 'none'; $('faccard').style.display = 'none'; $('brcard').style.display = 'none'; $('pkcard').style.display = 'none';
   try {
     const a = await resolve('from'), bAddr = await resolve('to');
     const b = facilityDestination(bAddr);
     endMarkers.forEach(m => m.remove());
     endMarkers = [ endMarker(a, '#3DDC97'), endMarker(b, '#FF8A3D') ];
-    const [tr, cr] = await Promise.allSettled([ route(a, b, truckParams(), true), route(a, b, { travelMode:'car' }, true) ]);
+    const [tr, cr] = await Promise.allSettled([ route(a, b, truckParams(), true, 2), route(a, b, { travelMode:'car' }, true) ]);
     const truck = tr.status === 'fulfilled' ? tr.value : null;
     const car   = cr.status === 'fulfilled' ? cr.value : null;
 
@@ -618,7 +629,8 @@ $('go').onclick = async () => {
       throw new Error('Both routes failed. Truck: ' + tr.reason.message + ' · Car: ' + cr.reason.message);
     }
     if (car) map.getSource('car').setData(line(car.coords));
-    if (truck) { map.getSource('truck').setData(line(truck.coords)); state.routeCoords = truck.coords; state.trip = { a, b, truck }; }
+    if (truck) { map.getSource('truck').setData(line(truck.coords)); state.routeCoords = truck.coords; state.trip = { a, b, truck };
+      state.routes = [truck, ...(truck.alts || [])]; state.car = car; state.sel = 0; drawAlts(); }
     const all = (truck ? truck.coords : []).concat(car ? car.coords : []);
     map.fitBounds(all.reduce((bd, c) => bd.extend(c), new maplibregl.LngLatBounds(all[0], all[0])), { padding:60, duration:900 });
 
@@ -639,7 +651,8 @@ $('go').onclick = async () => {
     } else if (!truck && car) {
       html += `<div class="note" style="margin-top:8px"><span class="warn">A car GPS would happily send this truck along the orange route.</span> Try a start or end point on a main road nearby.</div>`;
     }
-    $('results').innerHTML = html;
+    $('results').innerHTML = html + '<div id="routeopts"></div>';
+    renderRouteOpts();
     $('rescard').style.display = 'block';
     showFacility(bAddr, !!b.gate);
     if (truck) {
@@ -1458,6 +1471,42 @@ Object.entries(TYPES).forEach(([k, t]) => {
 });
 $('replbtn').onclick = () => $('repsheet').classList.add('open');
 $('repcancel').onclick = () => $('repsheet').classList.remove('open');
+
+// ---------- Alternative routes (like Google Maps): grey lines, tap or pick from the list ----------
+function drawAlts(){
+  const fs = (state.routes || []).map((r, i) => i === state.sel ? null : { type:'Feature', properties:{ idx:i }, geometry:{ type:'LineString', coordinates:r.coords } }).filter(Boolean);
+  map.getSource('alts').setData({ type:'FeatureCollection', features:fs });
+}
+function renderRouteOpts(){
+  const rs = state.routes || []; if (!$('routeopts')) return;
+  if (rs.length < 2) { $('routeopts').innerHTML = '<div class="note" style="margin-top:8px">TomTom found only one truck-legal route for this trip.</div>'; return; }
+  const fastest = Math.min(...rs.map(r => r.secs));
+  $('routeopts').innerHTML = `<div class="note" style="margin:10px 0 4px">Truck route options · tap one (or a grey line on the map)</div>` + rs.map((r, i) => `
+    <div class="rep" style="cursor:pointer;${i === state.sel ? 'outline:2px solid #5CD3FF;' : ''}" onclick="selectRoute(${i})">
+      <span><b>${i === state.sel ? '🔵 ' : '⚪ '}${hm(r.secs)}</b> · ${mi(r.meters)}${r.secs === fastest ? ' <span class="ok">fastest</span>' : ` <span class="note">+${hm(r.secs - fastest)}</span>`}
+      <br><span class="note">${routeVia(r)}</span></span>
+      <span class="note">${i === state.sel ? 'selected' : 'choose'}</span></div>`).join('');
+}
+// main roads of a route, e.g. "via I-295, US-1"
+function routeVia(r){
+  const seen = [], add = x => { if (x && !seen.includes(x) && seen.length < 3) seen.push(x); };
+  (r.ins || []).forEach(i => add((i.nums && i.nums[0]) || ''));
+  if (!seen.length) (r.ins || []).forEach(i => add(i.street));
+  return seen.length ? 'via ' + seen.join(', ') : '';
+}
+async function selectRoute(i){
+  const r = (state.routes || [])[i]; if (!r || i === state.sel || !state.trip) return;
+  state.sel = i; state.trip.truck = r; state.routeCoords = r.coords; state.roadsT = r.roads;
+  map.getSource('truck').setData(line(r.coords)); drawAlts(); renderRouteOpts();
+  clearPois(); clearBridges(); clearParking(); clearHos();
+  status('Route changed. Re-checking bridges, parking, truck stops and incidents…');
+  const car = state.car;
+  await Promise.all([
+    Promise.all([ parking(r.coords), truckStops(r.coords) ]).then(() => hosAdviser(r, state.trip.b.label)).then(() => breakPlanner(r, state.trip.b.label)),
+    bridges(r.coords, car ? car.coords : null), incidents(r.coords) ]);
+  status('Done.');
+}
+window.selectRoute = selectRoute;
 
 // Swipe up (or tap) the bottom bar: list of upcoming bridges with clearance and colour
 function renderNavBridges(){
