@@ -93,6 +93,9 @@
   #repgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
   #repgrid button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;font-size:13px;font-weight:600;border-radius:12px}
   #repgrid button b{font-size:30px}
+  #roadpill{display:none}
+  body.nav #roadpill:not(:empty){display:block;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(98px + env(safe-area-inset-bottom));z-index:59;
+    background:#fff;color:#1A56DB;font-weight:800;font-size:16px;padding:7px 16px;border-radius:20px;box-shadow:0 3px 12px rgba(0,0,0,.45);white-space:nowrap;max-width:46vw;overflow:hidden;text-overflow:ellipsis}
   #replimit{display:none}
   body.nav #replimit.on{display:flex;flex-direction:column;align-items:center;justify-content:center;position:fixed;left:94px;bottom:calc(102px + env(safe-area-inset-bottom));z-index:60;
     width:52px;height:62px;background:#fff;color:#000;border:2px solid #000;border-radius:6px;font-size:9px;font-weight:700;line-height:1.1;text-align:center}
@@ -284,6 +287,7 @@
   <div id="toast"></div>
   <div id="navtop"><div class="r1"><div id="navicon">⬆️</div><div><div id="navdist">—</div><div id="navmsg">Starting…</div></div></div>
     <div id="navlanes"></div><div id="navthen"></div></div>
+  <div id="roadpill"></div>
   <div id="replimit"><span>SPEED<br>LIMIT</span><b>–</b></div>
   <button id="replbtn" aria-label="Report">⚠️</button>
   <div id="repsheet"><h3>What do you see? <span class="note">(reported where you are now)</span></h3><div id="repgrid"></div>
@@ -520,6 +524,29 @@ function truckParams(){
   if (mode !== 'truck') return { travelMode: mode };
   return p;
 }
+// Road names/numbers to comparable tokens: "Interstate 295 NB" -> I295, "US Highway 1" -> US1, "Devon Avenue" -> DEVON AVE
+function roadTokens(str){
+  if (!str) return [];
+  let s = (' ' + String(str).toUpperCase().replace(/[.,'()]/g, ' ').replace(/-/g, ' ') + ' ').replace(/\s+/g, ' ');
+  s = s.replace(/ U S /g, ' US ').replace(/ (INTERSTATE|IS|IH) /g, ' I ').replace(/ US (HIGHWAY|HWY|ROUTE|RTE) /g, ' US ')
+       .replace(/ (STATE ROUTE|STATE HWY|STATE HIGHWAY|ROUTE|RTE|RT|SR|NJ|NY|PA|IL|IN|OH|KY|MN|MD|DE|CT|MA) (?=\d)/g, ' SR ')
+       .replace(/ (COUNTY ROUTE|COUNTY RD|COUNTY ROAD|CR|CO RD) (?=\d)/g, ' CR ');
+  const out = new Set();
+  (s.match(/ (I|US|SR|CR) \d+[A-Z]?(?= )/g) || []).forEach(m => out.add(m.trim().replace(' ', '')));
+  const SUF = { AVENUE:'AVE', STREET:'ST', ROAD:'RD', DRIVE:'DR', BOULEVARD:'BLVD', HIGHWAY:'HWY', PARKWAY:'PKWY', TURNPIKE:'TPKE', EXPRESSWAY:'EXPY', LANE:'LN', PIKE:'PK' };
+  const name = s.replace(/ (I|US|SR|CR) \d+[A-Z]?(?= )/g, ' ').replace(/ (NB|SB|EB|WB|N|S|E|W|NORTH|SOUTH|EAST|WEST|OVER|UNDER|RAMP|AND|&) /g, ' ')
+    .split(' ').map(w => SUF[w] || w).filter(w => w && !/^\d+$/.test(w)).join(' ').trim();
+  if (name.length >= 5) out.add(name);
+  return [...out];
+}
+// Is the route ON this bridge (it drives over it) or UNDER it (the clearance matters)?
+function bridgeRelation(p, roads){
+  if (!roads || !roads.size) return 'unknown';
+  const hit = str => roadTokens(str).some(t => roads.has(t));
+  const on = hit(pick(p, 'facility_c')), under = hit(pick(p, 'features_d'));
+  return under ? 'under' : on ? 'on' : 'unknown';
+}
+
 let extOk = true;   // lanes + speed limits ("extended guidance"); switched off if the key doesn't include them
 async function route(a, b, params, withIns){
   const qs = new URLSearchParams({ key:key(), routeType:'fastest', traffic:'false', ...params,
@@ -541,11 +568,12 @@ async function route(a, b, params, withIns){
   const rt = j.routes[0];
   const coords = rt.legs.flatMap(l => l.points.map(p => [p.longitude, p.latitude]));
   const ins = ((rt.guidance && rt.guidance.instructions) || []).map(i => ({ off:i.routeOffsetInMeters, msg:i.message || '', man:i.maneuver || '',
-    street:i.street || '', pi: i.pointIndex }));
+    street:i.street || '', pi: i.pointIndex, nums: i.roadNumbers || [] }));
   const secs = rt.sections || [];
   const lanes = secs.filter(x => x.sectionType === 'LANES' && x.lanes && x.lanes.length).map(x => ({ s:x.startPointIndex, e:x.endPointIndex, lanes:x.lanes }));
   const limits = secs.filter(x => x.sectionType === 'SPEED_LIMIT' && x.maxSpeedLimitInKmh).map(x => ({ s:x.startPointIndex, e:x.endPointIndex, kmh:x.maxSpeedLimitInKmh }));
-  return { coords, meters: rt.summary.lengthInMeters, secs: rt.summary.travelTimeInSeconds, ins, lanes, limits };
+  const roads = new Set(); ins.forEach(i => { [i.street, ...i.nums].forEach(x => roadTokens(x).forEach(t => roads.add(t))); });
+  return { coords, meters: rt.summary.lengthInMeters, secs: rt.summary.travelTimeInSeconds, ins, lanes, limits, roads };
 }
 const mi = m => (m / 1609.344).toFixed(1) + ' mi';
 const hm = s => { const h = Math.floor(s/3600), m = Math.round((s%3600)/60); return (h ? h + ' h ' : '') + m + ' min'; };
@@ -571,7 +599,7 @@ $('go').onclick = async () => {
     const b = facilityDestination(bAddr);
     endMarkers.forEach(m => m.remove());
     endMarkers = [ endMarker(a, '#3DDC97'), endMarker(b, '#FF8A3D') ];
-    const [tr, cr] = await Promise.allSettled([ route(a, b, truckParams(), true), route(a, b, { travelMode:'car' }) ]);
+    const [tr, cr] = await Promise.allSettled([ route(a, b, truckParams(), true), route(a, b, { travelMode:'car' }, true) ]);
     const truck = tr.status === 'fulfilled' ? tr.value : null;
     const car   = cr.status === 'fulfilled' ? cr.value : null;
 
@@ -607,6 +635,7 @@ $('go').onclick = async () => {
       status('Routes ready. Checking weather, traffic incidents and truck stops…');
       status('Routes ready. Checking bridges, weather, traffic incidents and truck stops…');
       const hosReady = Promise.all([ parking(truck.coords), truckStops(truck.coords) ]).then(() => hosAdviser(truck, b.label)).then(() => breakPlanner(truck, b.label));
+      state.roadsT = truck.roads; state.roadsC = car ? car.roads : null;
       await Promise.all([ hosReady, bridges(truck.coords, car ? car.coords : null), weather(truck.coords), incidents(truck.coords) ]);
     }
     if (truck) $('navbtns').style.display = 'block';
@@ -796,29 +825,32 @@ async function bridges(truckCoords, carCoords){
   const NEAR_KM = 0.1;
   const near = (c, coords) => coords && distToRouteKm(c, coords) <= NEAR_KM;
   const tally = { truck:{ n:0, red:0, orange:0 }, car:{ n:0, red:0, orange:0 } };
-  let withLimit = 0; const items = [];
+  let withLimit = 0, skippedOn = 0; const items = [];
   feats.forEach(f => {
     const p = f.properties, c = f.geometry.coordinates, clr = underClearance(p);
     if (clr === null) return;
     withLimit++;
-    const onT = near(c, truckCoords), onC = near(c, carCoords);
-    if (!onT && !onC) return;
+    const relT = bridgeRelation(p, state.roadsT), relC = bridgeRelation(p, state.roadsC);
+    // the clearance UNDER a bridge only matters if the route passes under it, not when the route drives on top of it
+    const onT = near(c, truckCoords) && relT !== 'on', onC = near(c, carCoords) && relC !== 'on';
+    if (!onT && !onC) { if (near(c, truckCoords) || near(c, carCoords)) skippedOn++; return; }
+    const sure = (onT && relT === 'under') || (onC && relC === 'under');
     const level = clr < H ? 'red' : clr < H + 0.3048 ? 'orange' : 'green';
     for (const [k, on] of [['truck', onT], ['car', onC]]) if (on) { tally[k].n++; if (level !== 'green') tally[k][level]++; }
     const col = { red:'#FF5A5A', orange:'#FFC53D', green:'#3DDC97' }[level];
     const el = document.createElement('div');
-    el.style.cssText = `width:${level === 'green' ? 14 : 20}px;height:${level === 'green' ? 14 : 20}px;border-radius:50%;background:${col};border:2px solid #0A1428;box-shadow:0 0 0 3px ${col}66;cursor:pointer`;
+    el.style.cssText = `width:${level === 'green' ? 14 : 20}px;height:${level === 'green' ? 14 : 20}px;border-radius:50%;background:${sure ? col : 'transparent'};border:${sure ? '2px solid #0A1428' : '3px dashed ' + col};box-shadow:0 0 0 3px ${col}66;cursor:pointer`;
     const facility = pick(p,'facility_c') || '—', feature = pick(p,'features_d') || '—';
     const html = `<b>🌉 Clearance ${ftin(clr)}</b> <span style="font-size:12px">(${clr.toFixed(2)} m)</span><br>
       <span style="font-size:12px">${level === 'red' ? '<b style="color:#FF5A5A">Too low for this truck</b>' : level === 'orange' ? '<b style="color:#FFC53D">Less than 1 ft to spare</b>' : '<b style="color:#3DDC97">Safe for this truck</b>'}<br>
       Road on bridge: ${facility}<br>Passes over: ${feature}<br>
-      On route: ${[onT ? 'truck' : '', onC ? 'car' : ''].filter(Boolean).join(' + ')}<br>
+      On route: ${[onT ? 'truck' : '', onC ? 'car' : ''].filter(Boolean).join(' + ')} · ${sure ? '<b>route passes under it</b>' : 'near the route, not confirmed that it passes under'}<br>
       <span style="color:#9DB0CF">NBI ${pick(p,'structure_') || ''} · 54A=${pick(p,'vert_clr_u')} · 54B=${pick(p,'vert_clr_1')}</span></span>`;
     const m = new maplibregl.Marker({ element:el }).setLngLat(c).setPopup(new maplibregl.Popup({ offset:10 }).setHTML(html)).addTo(map);
     bridgeMarkers.push(m);
-    items.push({ clr, level, col, onT, onC, facility, feature, c, m });
+    items.push({ clr, level, col, onT, onC, facility, feature, c, m, sure });
   });
-  state.brItems = items.filter(x => x.onT && x.level !== 'green').map(x => ({ lon:x.c[0], lat:x.c[1], kind:'🌉', col:x.col,
+  state.brItems = items.filter(x => x.onT && x.level !== 'green' && x.sure).map(x => ({ lon:x.c[0], lat:x.c[1], kind:'🌉', col:x.col,
     name: (x.level === 'red' ? 'LOW BRIDGE ' : 'Tight bridge ') + ftin(x.clr), info: x.level === 'red' ? 'Lower than your truck' : 'Less than 1 ft to spare', danger: x.level === 'red' }));
   items.sort((a, b) => a.clr - b.clr);
   window.btcvBridge = i => { const it = items[i]; if (!it) return; map.flyTo({ center:it.c, zoom:15, duration:900 }); if (!it.m.getPopup().isOpen()) it.m.togglePopup(); };
@@ -827,10 +859,10 @@ async function bridges(truckCoords, carCoords){
      <div class="note">${t.red ? `<span style="color:#FF5A5A">🔴 ${t.red} too low</span> · ` : ''}${t.orange ? `<span style="color:#FFC53D">🟠 ${t.orange} tight</span> · ` : ''}🟢 ${t.n - t.red - t.orange} safe</div></div></div>`;
   const list = items.slice(0, 20).map((it, i) => `
      <div class="rep" style="cursor:pointer" onclick="btcvBridge(${i})">
-       <span><span style="color:${it.col}">●</span> <b>${ftin(it.clr)}</b> · ${it.feature}<br><span class="note">Under ${it.facility} · ${[it.onT ? '🔵 truck' : '', it.onC ? '🟠 car' : ''].filter(Boolean).join(' + ')}</span></span>
+       <span><span style="color:${it.col}">${it.sure ? '●' : '◌'}</span> <b>${ftin(it.clr)}</b> · ${it.feature}${it.sure ? '' : ' <span class="note">(not confirmed)</span>'}<br><span class="note">Under ${it.facility} · ${[it.onT ? '🔵 truck' : '', it.onC ? '🟠 car' : ''].filter(Boolean).join(' + ')}</span></span>
        <span class="note">${it.level === 'red' ? 'too low' : it.level === 'orange' ? 'tight' : 'safe'}</span>
      </div>`).join('');
-  const diag = `<div class="note" style="margin-top:8px;color:#9DB0CF">Checked ${boxes} map areas · loaded ${feats.length} bridge records · ${withLimit} with a height limit · ${items.length} within 100 m of a route${errors.length ? ` · <span class="warn">${errors.length} request(s) failed: ${[...new Set(errors)].slice(0,2).join('; ')}</span>` : ''}</div>`;
+  const diag = `<div class="note" style="margin-top:8px;color:#9DB0CF">Checked ${boxes} map areas · loaded ${feats.length} bridge records · ${withLimit} with a height limit · ${items.length} within 100 m of a route · ${skippedOn} skipped because the route drives on top of them${errors.length ? ` · <span class="warn">${errors.length} request(s) failed: ${[...new Set(errors)].slice(0,2).join('; ')}</span>` : ''}</div>`;
 
   $('br').innerHTML = !feats.length
     ? `<div class="note warn">Could not load bridge data.</div>${diag}`
@@ -1294,6 +1326,9 @@ function navUpdate(p, gpsHeading, speed){
   const progM = pr.km * 1000;
   let k = nav.ins.findIndex(i => i.off > progM + 8); if (k < 0) k = nav.ins.length - 1;
   const ins = nav.ins[k], dist = Math.max(0, ins.off - progM);
+  // the road I'm on = the road the previous instruction turned onto
+  const cur = k > 0 ? nav.ins[k - 1] : null;
+  $('roadpill').textContent = cur ? ((cur.nums && cur.nums[0]) || cur.street || '') : '';
   // lane guidance: the lane section I'm in, or the next one within ~1.2 km
   const LANE = { STRAIGHT:'↑', SLIGHT_LEFT:'↖', LEFT:'↰', SHARP_LEFT:'↙', U_TURN_LEFT:'↶', SLIGHT_RIGHT:'↗', RIGHT:'↱', SHARP_RIGHT:'↘', U_TURN_RIGHT:'↷' };
   // lanes for THIS turn only: the lane section at (or just before) the next instruction's point, shown in the last 1.5 km
