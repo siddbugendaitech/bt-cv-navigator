@@ -452,6 +452,11 @@ map.on('load', () => {
   map.on('mouseleave', 'alts-hit', () => map.getCanvas().style.cursor = '');
   map.addLayer({ id:'truck-glow', type:'line', source:'truck', paint:{ 'line-color':'#2F8CFF','line-width':12,'line-opacity':.25 } });
   map.addLayer({ id:'truck', type:'line', source:'truck', paint:{ 'line-color':'#5CD3FF','line-width':5 } });
+  map.addSource('signals', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
+  map.addLayer({ id:'signals', type:'circle', source:'signals', minzoom:12.5,
+    paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],12.5,3,16,7], 'circle-color':'#FFC53D', 'circle-stroke-color':'#111', 'circle-stroke-width':2 } });
+  map.addLayer({ id:'signals-dot', type:'circle', source:'signals', minzoom:14,
+    paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],14,1.5,16,3], 'circle-color':'#FF3B30' } });
   map.addSource('over', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
   map.addLayer({ id:'over', type:'line', source:'over', paint:{ 'line-color':'#6B7A99','line-width':6,'line-dasharray':[1.5,1] } });
   renderReports();
@@ -615,6 +620,7 @@ $('go').onclick = async () => {
   if (typeof navExit === 'function' && nav.on) navExit(); $('navbtns').style.display = 'none';
   simStop(true); state.trip = null; $('simcard').style.display = 'none'; state.brItems = []; state.incItems = [];
   map.getSource('alts').setData({ type:'FeatureCollection', features:[] }); state.routes = []; state.sel = 0;
+  map.getSource('signals').setData({ type:'FeatureCollection', features:[] }); state.signals = [];
   state.routeCoords = null; clearPois(); $('brkcard').style.display = 'none'; $('aiout').innerHTML = ''; clearBridges(); clearParking(); clearHos(); $('hoscard').style.display = 'none'; $('faccard').style.display = 'none'; $('brcard').style.display = 'none'; $('pkcard').style.display = 'none';
   try {
     const a = await resolve('from'), bAddr = await resolve('to');
@@ -660,7 +666,7 @@ $('go').onclick = async () => {
       status('Routes ready. Checking bridges, weather, traffic incidents and truck stops…');
       const hosReady = Promise.all([ parking(truck.coords), truckStops(truck.coords) ]).then(() => hosAdviser(truck, b.label)).then(() => breakPlanner(truck, b.label));
       state.roadsT = truck.roads; state.roadsC = car ? car.roads : null;
-      await Promise.all([ hosReady, bridges(truck.coords, car ? car.coords : null), weather(truck.coords), incidents(truck.coords) ]);
+      await Promise.all([ hosReady, bridges(truck.coords, car ? car.coords : null), weather(truck.coords), incidents(truck.coords), signals(truck.coords) ]);
     }
     if (truck) $('navbtns').style.display = 'block';
     if (truck) { $('simcard').style.display = 'block'; $('simout').innerHTML = '<div class="note">Press ▶ Start trip to drive this route.</div>'; }
@@ -1318,6 +1324,7 @@ function navLoad(r){
   nav.spoken = {}; nav.lanes = r.lanes || []; nav.limits = r.limits || [];
   nav.br = (state.brAll || []).map(b => { const pr = project([b.lon, b.lat]); return { ...b, at: pr.km, off: pr.off }; })
     .filter(b => b.off <= 0.15).sort((a, b) => a.at - b.at);
+  nav.sig = (state.signals || []).map(c => { const pr = project(c); return pr.off <= 0.05 ? pr.km : null; }).filter(x => x != null).sort((a, b) => a - b);
   map.getSource('truck').setData(line(r.coords));
 }
 function navMarker(p, bearing){
@@ -1375,7 +1382,10 @@ function navUpdate(p, gpsHeading, speed){
   $('navdist').textContent = fmtD(dist);
   $('navmsg').textContent = ins.msg || (arrive ? 'Arrive at your destination' : 'Continue');
   const nx = nav.ins[k + 1];
-  $('navthen').textContent = nx && nx.off - ins.off < 400 ? 'Then ' + (MAN[nx.man] || '⬆️') + ' ' + (nx.street || lc(nx.msg)) : '';
+  const sigNext = (nav.sig || []).find(k2 => k2 >= pr.km - 0.01);
+  const sigM = sigNext != null ? (sigNext - pr.km) * 1000 : null;
+  $('navthen').textContent = sigM != null && sigM <= 250 ? `🚦 Traffic light in ${fmtD(Math.max(0, sigM))}`
+    : nx && nx.off - ins.off < 400 ? 'Then ' + (MAN[nx.man] || '⬆️') + ' ' + (nx.street || lc(nx.msg)) : '';
 
   // remaining distance / time / arrival clock
   const remKm = Math.max(0, nav.total - pr.km), remS = remKm / (nav.total / nav.route.secs);
@@ -1472,6 +1482,28 @@ Object.entries(TYPES).forEach(([k, t]) => {
 $('replbtn').onclick = () => $('repsheet').classList.add('open');
 $('repcancel').onclick = () => $('repsheet').classList.remove('open');
 
+// ---------- Traffic lights along the route (OpenStreetMap via the free Overpass API) ----------
+const OVERPASS = 'https://overpass-api.de/api/interpreter';
+async function signals(coords){
+  state.signals = [];
+  try {
+    // thin the route to <= 150 points so the query stays small; signals within 25 m of the line
+    const step = Math.max(1, Math.ceil(coords.length / 150)), pts = coords.filter((_, i) => i % step === 0).concat([coords[coords.length - 1]]);
+    const poly = pts.map(c => `${c[1].toFixed(5)},${c[0].toFixed(5)}`).join(',');
+    const q = `[out:json][timeout:25];node[highway=traffic_signals](around:25,${poly});out;`;
+    const r = await fetch(OVERPASS, { method:'POST', body:'data=' + encodeURIComponent(q), headers:{ 'Content-Type':'application/x-www-form-urlencoded' } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    state.signals = (j.elements || []).map(e => [e.lon, e.lat]);
+    map.getSource('signals').setData({ type:'FeatureCollection', features: state.signals.map(c => ({ type:'Feature', properties:{}, geometry:{ type:'Point', coordinates:c } })) });
+    if ($('results')) {
+      const n = state.signals.length, el = $('sigcount') || Object.assign(document.createElement('div'), { id:'sigcount', className:'note' });
+      el.style.marginTop = '8px'; el.innerHTML = `🚦 ${n} traffic light${n === 1 ? '' : 's'} on this route (OpenStreetMap). Zoom in to see them.`;
+      $('results').appendChild(el);
+    }
+  } catch(e){ console.warn('signals', e); }
+}
+
 // ---------- Alternative routes (like Google Maps): grey lines, tap or pick from the list ----------
 function drawAlts(){
   const fs = (state.routes || []).map((r, i) => i === state.sel ? null : { type:'Feature', properties:{ idx:i }, geometry:{ type:'LineString', coordinates:r.coords } }).filter(Boolean);
@@ -1503,7 +1535,7 @@ async function selectRoute(i){
   const car = state.car;
   await Promise.all([
     Promise.all([ parking(r.coords), truckStops(r.coords) ]).then(() => hosAdviser(r, state.trip.b.label)).then(() => breakPlanner(r, state.trip.b.label)),
-    bridges(r.coords, car ? car.coords : null), incidents(r.coords) ]);
+    bridges(r.coords, car ? car.coords : null), incidents(r.coords), signals(r.coords) ]);
   status('Done.');
 }
 window.selectRoute = selectRoute;
