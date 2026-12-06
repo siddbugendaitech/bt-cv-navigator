@@ -72,14 +72,17 @@
   #navtop,#navbot{display:none}
   body.nav #side,body.nav #legend,body.nav #mode{display:none!important}
   body.nav #map{position:fixed!important;inset:0;height:100vh!important;width:100vw!important;z-index:10}
-  body.nav #navtop{display:flex;flex-direction:column;position:fixed;top:10px;left:10px;right:10px;z-index:60;background:#0F7A4A;color:#fff;border-radius:14px;overflow:hidden;box-shadow:0 6px 20px rgba(0,0,0,.45)}
-  #navtop .r1{display:flex;gap:14px;align-items:center;padding:14px 16px}
+  body.nav #navtop{display:flex;flex-direction:column;position:fixed;top:10px;left:10px;width:min(340px,74vw);z-index:60;background:#0F7A4A;color:#fff;border-radius:14px;overflow:hidden;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+  #navtop .r1{display:flex;gap:10px;align-items:center;padding:10px 12px}
+  body.nav #navicon{font-size:30px;min-width:36px}
+  body.nav #navdist{font-size:22px}
+  body.nav #navmsg{font-size:14px;line-height:1.25}
   #navlanes{display:flex;justify-content:center;gap:4px;background:#0B5C38;padding:6px 10px}
   #navlanes:empty{display:none}
-  #navlanes span{font-size:30px;font-weight:700;line-height:1;width:38px;text-align:center;color:rgba(255,255,255,.35)}
+  #navlanes span{font-size:24px;font-weight:700;line-height:1;width:30px;text-align:center;color:rgba(255,255,255,.35)}
   #navlanes span.go{color:#fff}
   #navlanes span+span{border-left:2px dashed rgba(255,255,255,.35)}
-  #navtop #navthen{background:#0A4F30;padding:6px 16px;font-size:14px;font-weight:600}
+  #navtop #navthen{background:#0A4F30;padding:5px 12px;font-size:13px;font-weight:600}
   #navtop #navthen:empty{display:none}
   #replbtn{display:none}
   body.nav #replbtn{display:flex;align-items:center;justify-content:center;position:fixed;right:14px;bottom:calc(300px + env(safe-area-inset-bottom));z-index:60;width:60px;height:60px;border-radius:50%;
@@ -104,7 +107,7 @@
   #navEta{font-size:24px;font-weight:800;color:#3DDC97}
   #navbot button{padding:12px 14px;font-size:15px;font-weight:600}
   #navexit{background:#C0392B;color:#fff}
-  body.nav #toast{top:190px}
+  body.nav #toast{top:auto;bottom:calc(190px + env(safe-area-inset-bottom))}
   body.nav .maplibregl-ctrl-bottom-right{bottom:84px}
   .navarrow{width:0;height:0;border-left:16px solid transparent;border-right:16px solid transparent;border-bottom:34px solid #2F8CFF;filter:drop-shadow(0 0 3px #fff) drop-shadow(0 2px 6px rgba(0,0,0,.6))}
   #navbtns button{margin-top:8px}
@@ -538,7 +541,7 @@ async function route(a, b, params, withIns){
   const rt = j.routes[0];
   const coords = rt.legs.flatMap(l => l.points.map(p => [p.longitude, p.latitude]));
   const ins = ((rt.guidance && rt.guidance.instructions) || []).map(i => ({ off:i.routeOffsetInMeters, msg:i.message || '', man:i.maneuver || '',
-    street:i.street || '' }));
+    street:i.street || '', pi: i.pointIndex }));
   const secs = rt.sections || [];
   const lanes = secs.filter(x => x.sectionType === 'LANES' && x.lanes && x.lanes.length).map(x => ({ s:x.startPointIndex, e:x.endPointIndex, lanes:x.lanes }));
   const limits = secs.filter(x => x.sectionType === 'SPEED_LIMIT' && x.maxSpeedLimitInKmh).map(x => ({ s:x.startPointIndex, e:x.endPointIndex, kmh:x.maxSpeedLimitInKmh }));
@@ -1284,17 +1287,25 @@ function navUpdate(p, gpsHeading, speed){
   $('replimit').classList.toggle('on', !!limMph);
   if (limMph) $('replimit').querySelector('b').textContent = limMph;
   $('speedo').classList.toggle('over', !!(limMph && mph != null && mph > limMph + 3));
-  // lane guidance: the lane section I'm in, or the next one within ~1.2 km
-  const LANE = { STRAIGHT:'↑', SLIGHT_LEFT:'↖', LEFT:'↰', SHARP_LEFT:'↙', U_TURN_LEFT:'↶', SLIGHT_RIGHT:'↗', RIGHT:'↱', SHARP_RIGHT:'↘', U_TURN_RIGHT:'↷' };
-  const ls = (nav.lanes || []).find(x => nav.cum[Math.min(x.e, nav.cum.length - 1)] >= pr.km && nav.cum[Math.min(x.s, nav.cum.length - 1)] - pr.km <= 1.2);
-  $('navlanes').innerHTML = ls ? ls.lanes.map(l => { const d = l.follow || (l.directions && l.directions[0]) || 'STRAIGHT';
-    return `<span class="${l.follow ? 'go' : ''}">${LANE[d] || '↑'}</span>`; }).join('') : '';
+
   nav.bearing = bearing;
   navMarker(p, bearing); navCamera(p, bearing);
 
   const progM = pr.km * 1000;
   let k = nav.ins.findIndex(i => i.off > progM + 8); if (k < 0) k = nav.ins.length - 1;
   const ins = nav.ins[k], dist = Math.max(0, ins.off - progM);
+  // lane guidance: the lane section I'm in, or the next one within ~1.2 km
+  const LANE = { STRAIGHT:'↑', SLIGHT_LEFT:'↖', LEFT:'↰', SHARP_LEFT:'↙', U_TURN_LEFT:'↶', SLIGHT_RIGHT:'↗', RIGHT:'↱', SHARP_RIGHT:'↘', U_TURN_RIGHT:'↷' };
+  // lanes for THIS turn only: the lane section at (or just before) the next instruction's point, shown in the last 1.5 km
+  let ls = null;
+  if (ins.pi != null && dist <= 1500) {
+    const before = (nav.lanes || []).filter(x => x.s <= ins.pi + 1 && x.e >= ins.pi - 1);
+    const lead = (nav.lanes || []).filter(x => x.e <= ins.pi && nav.cum[Math.min(ins.pi, nav.cum.length - 1)] - nav.cum[Math.min(x.e, nav.cum.length - 1)] <= 0.2);
+    ls = before[0] || lead[lead.length - 1] || null;
+    if (ls && nav.cum[Math.min(ls.e, nav.cum.length - 1)] < pr.km - 0.02) ls = null;   // already past it
+  }
+  $('navlanes').innerHTML = ls ? ls.lanes.map(l => { const d = l.follow || (l.directions && l.directions[0]) || 'STRAIGHT';
+    return `<span class="${l.follow ? 'go' : ''}">${LANE[d] || '↑'}</span>`; }).join('') : '';
   const arrive = /^ARRIVE/.test(ins.man) || k === nav.ins.length - 1;
   $('navicon').textContent = MAN[ins.man] || '⬆️';
   $('navdist').textContent = fmtD(dist);
