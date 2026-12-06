@@ -69,21 +69,42 @@
     #legend{display:none}
   }
   /* navigation mode (Google Maps style) */
-  #navtop,#navbot,#navthen{display:none}
+  #navtop,#navbot{display:none}
   body.nav #side,body.nav #legend,body.nav #mode{display:none!important}
   body.nav #map{position:fixed!important;inset:0;height:100vh!important;width:100vw!important;z-index:10}
-  body.nav #navtop{display:flex;position:fixed;top:10px;left:10px;right:10px;z-index:60;background:#0F7A4A;color:#fff;border-radius:14px;padding:14px 16px;gap:14px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+  body.nav #navtop{display:flex;flex-direction:column;position:fixed;top:10px;left:10px;right:10px;z-index:60;background:#0F7A4A;color:#fff;border-radius:14px;overflow:hidden;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+  #navtop .r1{display:flex;gap:14px;align-items:center;padding:14px 16px}
+  #navlanes{display:flex;justify-content:center;gap:4px;background:#0B5C38;padding:6px 10px}
+  #navlanes:empty{display:none}
+  #navlanes span{font-size:30px;font-weight:700;line-height:1;width:38px;text-align:center;color:rgba(255,255,255,.35)}
+  #navlanes span.go{color:#fff}
+  #navlanes span+span{border-left:2px dashed rgba(255,255,255,.35)}
+  #navtop #navthen{background:#0A4F30;padding:6px 16px;font-size:14px;font-weight:600}
+  #navtop #navthen:empty{display:none}
+  #replbtn{display:none}
+  body.nav #replbtn{display:flex;align-items:center;justify-content:center;position:fixed;right:14px;bottom:calc(300px + env(safe-area-inset-bottom));z-index:60;width:60px;height:60px;border-radius:50%;
+    background:#FF8A3D;color:#fff;font-size:28px;border:3px solid #fff;box-shadow:0 4px 16px rgba(0,0,0,.5);padding:0}
+  #repsheet{display:none;position:fixed;left:0;right:0;bottom:0;z-index:80;background:#12223F;border-top:2px solid #FF8A3D;border-radius:18px 18px 0 0;padding:16px 14px calc(16px + env(safe-area-inset-bottom))}
+  #repsheet.open{display:block}
+  #repsheet h3{margin:0 0 12px;font-size:18px}
+  #repgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  #repgrid button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;font-size:13px;font-weight:600;border-radius:12px}
+  #repgrid button b{font-size:30px}
+  #replimit{display:none}
+  body.nav #replimit.on{display:flex;flex-direction:column;align-items:center;justify-content:center;position:fixed;left:94px;bottom:calc(102px + env(safe-area-inset-bottom));z-index:60;
+    width:52px;height:62px;background:#fff;color:#000;border:2px solid #000;border-radius:6px;font-size:9px;font-weight:700;line-height:1.1;text-align:center}
+  #replimit b{font-size:22px}
+  body.nav #speedo.over{border-color:#FF3B30;background:#FFE5E3}
   #navicon{font-size:40px;line-height:1;min-width:48px;text-align:center}
   #navdist{font-size:26px;font-weight:800;line-height:1.1}
   #navmsg{font-size:17px;font-weight:600;opacity:.95}
-  body.nav #navthen{display:block;position:fixed;top:112px;left:10px;z-index:60;background:#0B5C38;color:#fff;border-radius:10px;padding:6px 12px;font-size:14px;font-weight:600}
-  #navthen:empty{display:none!important}
+
   body.nav #navbot{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:60;background:#12223F;border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom));align-items:center;gap:10px}
   #navbot .eta{flex:1}
   #navEta{font-size:24px;font-weight:800;color:#3DDC97}
   #navbot button{padding:12px 14px;font-size:15px;font-weight:600}
   #navexit{background:#C0392B;color:#fff}
-  body.nav #toast{top:130px}
+  body.nav #toast{top:190px}
   body.nav .maplibregl-ctrl-bottom-right{bottom:84px}
   .navarrow{width:0;height:0;border-left:16px solid transparent;border-right:16px solid transparent;border-bottom:34px solid #2F8CFF;filter:drop-shadow(0 0 3px #fff) drop-shadow(0 2px 6px rgba(0,0,0,.6))}
   #navbtns button{margin-top:8px}
@@ -258,8 +279,12 @@
     </div>
   </div>
   <div id="toast"></div>
-  <div id="navtop"><div id="navicon">⬆️</div><div><div id="navdist">—</div><div id="navmsg">Starting…</div></div></div>
-  <div id="navthen"></div>
+  <div id="navtop"><div class="r1"><div id="navicon">⬆️</div><div><div id="navdist">—</div><div id="navmsg">Starting…</div></div></div>
+    <div id="navlanes"></div><div id="navthen"></div></div>
+  <div id="replimit"><span>SPEED<br>LIMIT</span><b>–</b></div>
+  <button id="replbtn" aria-label="Report">⚠️</button>
+  <div id="repsheet"><h3>What do you see? <span class="note">(reported where you are now)</span></h3><div id="repgrid"></div>
+    <button id="repcancel" style="width:100%;margin-top:12px">Cancel</button></div>
   <div id="navbot"><div class="eta"><div id="navEta">—</div><div id="navrem" class="note">—</div></div>
     <button id="navvoice">🔊</button><button id="navcenter">◎</button><button id="navexit">✕ Exit</button></div>
   <div id="speedo"></div>
@@ -492,11 +517,15 @@ function truckParams(){
   if (mode !== 'truck') return { travelMode: mode };
   return p;
 }
+let extOk = true;   // lanes + speed limits ("extended guidance"); switched off if the key doesn't include them
 async function route(a, b, params, withIns){
   const qs = new URLSearchParams({ key:key(), routeType:'fastest', traffic:'false', ...params,
     ...(withIns ? { instructionsType:'text', language:'en-US' } : {}) });
+  const ext = withIns && extOk;
+  if (ext) { qs.append('sectionType', 'lanes'); qs.append('sectionType', 'speedLimit'); }
   const url = `https://api.tomtom.com/routing/1/calculateRoute/${a.lat},${a.lon}:${b.lat},${b.lon}/json?${qs}`;
   const r = await fetch(url);
+  if (!r.ok && ext && (r.status === 400 || r.status === 403)) { extOk = false; return route(a, b, params, withIns); }
   if (!r.ok) {
     let m = '';
     try {
@@ -510,7 +539,10 @@ async function route(a, b, params, withIns){
   const coords = rt.legs.flatMap(l => l.points.map(p => [p.longitude, p.latitude]));
   const ins = ((rt.guidance && rt.guidance.instructions) || []).map(i => ({ off:i.routeOffsetInMeters, msg:i.message || '', man:i.maneuver || '',
     street:i.street || '' }));
-  return { coords, meters: rt.summary.lengthInMeters, secs: rt.summary.travelTimeInSeconds, ins };
+  const secs = rt.sections || [];
+  const lanes = secs.filter(x => x.sectionType === 'LANES' && x.lanes && x.lanes.length).map(x => ({ s:x.startPointIndex, e:x.endPointIndex, lanes:x.lanes }));
+  const limits = secs.filter(x => x.sectionType === 'SPEED_LIMIT' && x.maxSpeedLimitInKmh).map(x => ({ s:x.startPointIndex, e:x.endPointIndex, kmh:x.maxSpeedLimitInKmh }));
+  return { coords, meters: rt.summary.lengthInMeters, secs: rt.summary.travelTimeInSeconds, ins, lanes, limits };
 }
 const mi = m => (m / 1609.344).toFixed(1) + ' mi';
 const hm = s => { const h = Math.floor(s/3600), m = Math.round((s%3600)/60); return (h ? h + ' h ' : '') + m + ' min'; };
@@ -1097,6 +1129,8 @@ async function weather(coords){
 
 // ---------- Driver reports (Waze-style lifecycle) ----------
 const TYPES = {
+  police:  { label:'Police',           icon:'🚓', color:'#2F8CFF', ttl:30 },
+  traffic: { label:'Traffic jam',      icon:'🚦', color:'#FF8A3D', ttl:30 },
   dot:     { label:'DOT / inspection', icon:'👮', color:'#2F8CFF', ttl:30 },
   hazard:  { label:'Hazard / debris',  icon:'⚠️', color:'#FFC53D', ttl:60 },
   crash:   { label:'Crash',            icon:'💥', color:'#FF5A5A', ttl:90 },
@@ -1221,7 +1255,7 @@ function project(p){
 function navLoad(r){
   nav.route = r; nav.coords = r.coords; nav.cum = cumKm(r.coords); nav.total = nav.cum[nav.cum.length - 1];
   nav.ins = r.ins && r.ins.length ? r.ins : [{ off: r.meters, msg:'Arrive at your destination', man:'ARRIVE' }];
-  nav.spoken = {};
+  nav.spoken = {}; nav.lanes = r.lanes || []; nav.limits = r.limits || [];
   map.getSource('truck').setData(line(r.coords));
 }
 function navMarker(p, bearing){
@@ -1242,7 +1276,19 @@ function navUpdate(p, gpsHeading, speed){
   const offLimit = walking() ? 0.035 : 0.06;
   if (pr.off > offLimit && Date.now() - nav.lastReroute > 12000) { navReroute(p); return; }
   const bearing = gpsHeading != null && !isNaN(gpsHeading) && (speed || 0) > 1 ? gpsHeading : pr.bearing;
-  $('speedo').innerHTML = `<b>${speed != null && speed >= 0 ? Math.round(speed * 2.23694) : '–'}</b>mph`;
+  const mph = speed != null && speed >= 0 ? Math.round(speed * 2.23694) : null;
+  $('speedo').innerHTML = `<b>${mph != null ? mph : '–'}</b>mph`;
+  // speed limit where I am (TomTom extended guidance)
+  const lim = (nav.limits || []).find(x => x.s <= pr.i && pr.i <= x.e + 1);
+  const limMph = lim ? Math.round(lim.kmh / 1.609344 / 5) * 5 : null;
+  $('replimit').classList.toggle('on', !!limMph);
+  if (limMph) $('replimit').querySelector('b').textContent = limMph;
+  $('speedo').classList.toggle('over', !!(limMph && mph != null && mph > limMph + 3));
+  // lane guidance: the lane section I'm in, or the next one within ~1.2 km
+  const LANE = { STRAIGHT:'↑', SLIGHT_LEFT:'↖', LEFT:'↰', SHARP_LEFT:'↙', U_TURN_LEFT:'↶', SLIGHT_RIGHT:'↗', RIGHT:'↱', SHARP_RIGHT:'↘', U_TURN_RIGHT:'↷' };
+  const ls = (nav.lanes || []).find(x => nav.cum[Math.min(x.e, nav.cum.length - 1)] >= pr.km && nav.cum[Math.min(x.s, nav.cum.length - 1)] - pr.km <= 1.2);
+  $('navlanes').innerHTML = ls ? ls.lanes.map(l => { const d = l.follow || (l.directions && l.directions[0]) || 'STRAIGHT';
+    return `<span class="${l.follow ? 'go' : ''}">${LANE[d] || '↑'}</span>`; }).join('') : '';
   nav.bearing = bearing;
   navMarker(p, bearing); navCamera(p, bearing);
 
@@ -1331,9 +1377,26 @@ function navExit(){
   try { speechSynthesis.cancel(); } catch(_){}
   if (nav.wake) { nav.wake.release().catch(() => {}); nav.wake = null; }
   if (nav.marker) { nav.marker.remove(); nav.marker = null; }
-  document.body.classList.remove('nav');
+  document.body.classList.remove('nav'); $('repsheet').classList.remove('open');
   setTimeout(() => { map.resize(); map.easeTo({ pitch:0, bearing:0, zoom:13, duration:800 }); }, 50);
 }
+// Report while driving: big buttons, placed where the truck is now
+Object.entries(TYPES).forEach(([k, t]) => {
+  const b = document.createElement('button'); b.innerHTML = `<b>${t.icon}</b>${t.label}`;
+  b.onclick = () => {
+    const p = nav.marker ? nav.marker.getLngLat() : (state.me ? { lat:state.me.lat, lng:state.me.lon } : null);
+    $('repsheet').classList.remove('open');
+    if (!p) { toast('No location yet, so the report was not added.', '#FF5A5A'); return; }
+    const reps = loadReps();
+    reps.push({ id: Date.now() + '' + Math.random().toString(36).slice(2,6), type:k, lat:p.lat, lon:p.lng, expires: Date.now() + t.ttl * unit(), ups:0, downs:0 });
+    saveReps(reps); renderReports();
+    toast(`${t.icon} ${t.label} reported. Thanks!`, t.color); speak(t.label + ' reported.');
+  };
+  $('repgrid').appendChild(b);
+});
+$('replbtn').onclick = () => $('repsheet').classList.add('open');
+$('repcancel').onclick = () => $('repsheet').classList.remove('open');
+
 $('navstart').onclick = () => navStart('gps');
 $('navdemo').onclick = () => navStart('demo');
 $('navexit').onclick = navExit;
