@@ -262,9 +262,38 @@
     <div class="card" id="brkcard" style="display:none;border-color:#6C5CE7">
       <h2>🧠 Break planner + nearby places</h2>
       <div id="brk"></div>
+      <details id="habits" style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">🧑‍✈️ My driving habits (for personal AI advice)</summary>
+        <div class="row" style="margin-top:6px">
+          <div><label>Hours I usually drive a day</label><input id="hb-hours" type="number" value="10" min="1" max="14" step="0.5"></div>
+          <div><label>I stop every (hours)</label><input id="hb-every" type="number" value="3" min="0.5" max="8" step="0.5"></div>
+        </div>
+        <div class="row">
+          <div><label>Usual stop length (min)</label><input id="hb-len" type="number" value="15" min="5" max="120"></div>
+          <div><label>I like to sleep at</label><select id="hb-sleep"><option>Truck stops</option><option>Rest areas</option><option>Customer / shipper lots</option><option>No preference</option></select></div>
+        </div>
+        <div class="row">
+          <div><label>Meal times</label><input id="hb-meals" type="text" value="8 AM, 1 PM, 7 PM"></div>
+          <div><label>Day or night driver</label><select id="hb-shift"><option>Mostly days</option><option>Mostly nights</option><option>Mixed</option></select></div>
+        </div>
+        <div class="note">Saved on this device only. No account needed.</div>
+      </details>
       <button id="askai" style="width:100%;margin-top:10px;background:#6C5CE7;color:#fff;font-weight:600">🤖 Ask AI for break advice</button>
       <div id="aiout"></div>
       <div class="note" style="margin-top:8px">AI: Google Gemini (free tier). Break times follow US hours-of-service rules. Nearby places: TomTom Nearby Search (free tier), within 5 km of each stop.</div>
+    </div>
+
+    <div class="card" id="fuelcard" style="display:none;border-color:#3DDC97">
+      <h2>⛽ Fuel planner (cheapest region to refuel)</h2>
+      <div class="row">
+        <div><label>Fuel in tank now (gal)</label><input id="fuelnow" type="number" value="80" min="0"></div>
+        <div><label>Tank size (gal)</label><input id="fuelcap" type="number" value="250" min="20"></div>
+      </div>
+      <div class="row">
+        <div><label>Miles per gallon</label><input id="fuelmpg" type="number" value="6.5" step="0.1" min="2"></div>
+        <div style="display:flex;align-items:flex-end"><button id="fuelgo" style="width:100%">Plan fuel stops</button></div>
+      </div>
+      <div id="fuelout" style="margin-top:10px"></div>
+      <div class="note" style="margin-top:8px">Prices: US EIA weekly average retail diesel by region (free). Exact pump prices per truck stop need a paid feed (e.g. OPIS) or driver reports.</div>
     </div>
 
     <div class="card" id="tscard" style="display:none">
@@ -621,6 +650,7 @@ $('go').onclick = async () => {
   simStop(true); state.trip = null; $('simcard').style.display = 'none'; state.brItems = []; state.incItems = [];
   map.getSource('alts').setData({ type:'FeatureCollection', features:[] }); state.routes = []; state.sel = 0;
   map.getSource('signals').setData({ type:'FeatureCollection', features:[] }); state.signals = [];
+  $('fuelcard').style.display = 'none'; $('fuelout').innerHTML = '';
   state.routeCoords = null; clearPois(); $('brkcard').style.display = 'none'; $('aiout').innerHTML = ''; clearBridges(); clearParking(); clearHos(); $('hoscard').style.display = 'none'; $('faccard').style.display = 'none'; $('brcard').style.display = 'none'; $('pkcard').style.display = 'none';
   try {
     const a = await resolve('from'), bAddr = await resolve('to');
@@ -664,7 +694,8 @@ $('go').onclick = async () => {
     if (truck) {
       status('Routes ready. Checking weather, traffic incidents and truck stops…');
       status('Routes ready. Checking bridges, weather, traffic incidents and truck stops…');
-      const hosReady = Promise.all([ parking(truck.coords), truckStops(truck.coords) ]).then(() => hosAdviser(truck, b.label)).then(() => breakPlanner(truck, b.label));
+      const hosReady = Promise.all([ parking(truck.coords), truckStops(truck.coords) ]).then(() => hosAdviser(truck, b.label)).then(() => breakPlanner(truck, b.label))
+        .then(() => { $('fuelcard').style.display = 'block'; return fuelPlan(); });
       state.roadsT = truck.roads; state.roadsC = car ? car.roads : null;
       await Promise.all([ hosReady, bridges(truck.coords, car ? car.coords : null), weather(truck.coords), incidents(truck.coords), signals(truck.coords) ]);
     }
@@ -776,7 +807,8 @@ async function truckStops(coords){
   let res = [];
   try { res = await call('&categorySet=7358'); } catch(_){}
   if (!res.length) { try { res = await call(''); } catch(_){} }
-  state.tsStops = res.map(x => ({ lon:x.position.lon, lat:x.position.lat, name:(x.poi && x.poi.name) || 'Truck stop', info:'Truck stop · fuel', col:'#3DDC97', kind:'⛽' }));
+  state.tsStops = res.map(x => ({ lon:x.position.lon, lat:x.position.lat, name:(x.poi && x.poi.name) || 'Truck stop', info:'Truck stop · fuel', col:'#3DDC97', kind:'⛽',
+    st:(x.address && x.address.countrySubdivision) || '', addr:(x.address && x.address.freeformAddress) || '' }));
   res.forEach(x => {
     const name = (x.poi && x.poi.name) || 'Truck stop';
     poiMarker(x.position.lon, x.position.lat, '⛽', '#3DDC97', `<b>⛽ ${name}</b><br><span style="font-size:12px">${(x.address && x.address.freeformAddress) || ''}${x.detourTime != null ? '<br>Detour: ' + Math.round(x.detourTime/60) + ' min' : ''}</span>`);
@@ -1111,6 +1143,12 @@ async function breakPlanner(truck, destLabel){
     </div>`).join('');
 }
 // Ask an AI model to explain the plan in plain words (needs ANTHROPIC_API_KEY set in Vercel)
+// driver habits: kept in this browser only (no login, no database)
+const HB = ['hb-hours','hb-every','hb-len','hb-sleep','hb-meals','hb-shift'];
+try { const h = JSON.parse(localStorage.getItem('btcv_habits') || '{}'); HB.forEach(id => { if (h[id] != null) $(id).value = h[id]; }); } catch(_){}
+HB.forEach(id => $(id).addEventListener('change', () => { try { localStorage.setItem('btcv_habits', JSON.stringify(Object.fromEntries(HB.map(i => [i, $(i).value])))); } catch(_){} }));
+const habits = () => ({ usualDrivingHoursPerDay:+$('hb-hours').value, usuallyStopsEveryHours:+$('hb-every').value, usualStopMinutes:+$('hb-len').value,
+  prefersToSleepAt:$('hb-sleep').value, mealTimes:$('hb-meals').value, shift:$('hb-shift').value });
 $('askai').onclick = async () => {
   if (!state.trip) return;
   const t = state.trip.truck, left = ((+$('hosh').value || 0) * 60 + (+$('hosm').value || 0)) * 60;
@@ -1119,6 +1157,7 @@ $('askai').onclick = async () => {
     truck: { height:`${$('hft').value}'${$('hin').value}"`, weightLb:+$('wt').value, lengthFt:+$('len').value, hazmat:$('haz').checked },
     plannedStops: (state.breaks || []).map(b => ({ type:b.type, place:b.name, milesIn:+(b.km / 1.609344).toFixed(1), at:clock(b.eta),
       food:(b.near.food || []).slice(0, 3).map(x => x.name), repair:(b.near.repair || []).slice(0, 3).map(x => x.name), fuel:(b.near.fuel || []).slice(0, 3).map(x => x.name) })),
+    driverHabits: habits(),
     otherStopsOnRoute: (state.tsStops || []).slice(0, 10).map(x => x.name), parkingOnRoute: (state.pkStops || []).slice(0, 10).map(x => x.name + ' (' + (x.info || '') + ')')
   };
   $('aiout').innerHTML = '<div class="aibox">🤖 Thinking…</div>';
@@ -1482,6 +1521,86 @@ Object.entries(TYPES).forEach(([k, t]) => {
 $('replbtn').onclick = () => $('repsheet').classList.add('open');
 $('repcancel').onclick = () => $('repsheet').classList.remove('open');
 
+
+// ---------- Fuel planner: which region along the route has the cheapest diesel, and where to fill up ----------
+// EIA regions (PADD): weekly average retail diesel. State -> EIA region code.
+const PADD = {};
+[['R1X','CT ME MA NH RI VT'],['R1Y','DE DC MD NJ NY PA'],['R1Z','FL GA NC SC VA WV'],
+ ['R20','IL IN IA KS KY MI MN MO NE ND SD OH OK TN WI'],['R30','AL AR LA MS NM TX'],['R40','CO ID MT UT WY'],['R5XCA','AK AZ HI NV OR WA'],['SCA','CA']]
+  .forEach(([c, sts]) => sts.split(' ').forEach(s => PADD[s] = c));
+const PADD_NAME = { R1X:'New England', R1Y:'Central Atlantic', R1Z:'Lower Atlantic', R20:'Midwest', R30:'Gulf Coast', R40:'Rocky Mountain', R5XCA:'West Coast (excl. CA)', SCA:'California' };
+const ST_NAME = { Alabama:'AL', Alaska:'AK', Arizona:'AZ', Arkansas:'AR', California:'CA', Colorado:'CO', Connecticut:'CT', Delaware:'DE', 'District of Columbia':'DC', Florida:'FL', Georgia:'GA', Hawaii:'HI', Idaho:'ID', Illinois:'IL', Indiana:'IN', Iowa:'IA', Kansas:'KS', Kentucky:'KY', Louisiana:'LA', Maine:'ME', Maryland:'MD', Massachusetts:'MA', Michigan:'MI', Minnesota:'MN', Mississippi:'MS', Missouri:'MO', Montana:'MT', Nebraska:'NE', Nevada:'NV', 'New Hampshire':'NH', 'New Jersey':'NJ', 'New Mexico':'NM', 'New York':'NY', 'North Carolina':'NC', 'North Dakota':'ND', Ohio:'OH', Oklahoma:'OK', Oregon:'OR', Pennsylvania:'PA', 'Rhode Island':'RI', 'South Carolina':'SC', 'South Dakota':'SD', Tennessee:'TN', Texas:'TX', Utah:'UT', Vermont:'VT', Virginia:'VA', Washington:'WA', 'West Virginia':'WV', Wisconsin:'WI', Wyoming:'WY' };
+const stCode = s => !s ? '' : s.length === 2 ? s.toUpperCase() : (ST_NAME[s] || '');
+let fuelPrices = null;
+async function getFuelPrices(){
+  if (fuelPrices) return fuelPrices;
+  const r = await fetch('/api/fuel'); const j = await r.json().catch(() => ({}));
+  if (j.error === 'not_configured') throw new Error('not_configured');
+  if (!r.ok || !j.regions) throw new Error(j.error || 'HTTP ' + r.status);
+  return (fuelPrices = j);
+}
+// which state each part of the route is in: reverse-geocode a point every ~80 km (TomTom, free tier)
+async function routeStates(r){
+  if (r._states) return r._states;
+  const cum = cumKm(r.coords), total = cum[cum.length - 1], n = Math.min(14, Math.max(2, Math.ceil(total / 80)));
+  const pts = []; for (let i = 0; i <= n; i++) { const km = total * i / n; pts.push({ km, p: pointAt(r.coords, cum, km) }); }
+  const out = await Promise.all(pts.map(async x => {
+    try {
+      const u = `https://api.tomtom.com/search/2/reverseGeocode/${x.p[1].toFixed(5)},${x.p[0].toFixed(5)}.json?key=${encodeURIComponent(key())}`;
+      const j = await (await fetch(u)).json(); const a = j.addresses && j.addresses[0] && j.addresses[0].address;
+      return { km:x.km, st: stCode(a && (a.countrySubdivision || a.countrySubdivisionName)) };
+    } catch(_){ return { km:x.km, st:'' }; }
+  }));
+  return (r._states = { total, cum, pts: out.filter(x => x.st) });
+}
+async function fuelPlan(){
+  if (!state.trip) return;
+  const r = state.trip.truck, out = $('fuelout');
+  out.innerHTML = '<div class="note">Checking diesel prices along the route…</div>';
+  let fp;
+  try { fp = await getFuelPrices(); }
+  catch(e){
+    out.innerHTML = e.message === 'not_configured'
+      ? '<div class="note">Fuel prices are not switched on yet: add a free <b>EIA_API_KEY</b> in Vercel (register at eia.gov/opendata, key arrives by email), then redeploy.</div>'
+      : `<div class="warn">Could not load fuel prices (${e.message}).</div>`;
+    return;
+  }
+  const rs = await routeStates(r);
+  if (!rs.pts.length) { out.innerHTML = '<div class="note">Could not tell which states this route passes through.</div>'; return; }
+  const kmToMi = 1 / 1.609344, mpg = +$('fuelmpg').value || 6.5, cap = +$('fuelcap').value || 250, now = Math.min(cap, +$('fuelnow').value || 0);
+  const tripMi = rs.total * kmToMi, galNeeded = tripMi / mpg;
+  // route as regions in order
+  const segs = []; rs.pts.forEach(x => { const reg = PADD[x.st]; if (!reg) return; const last = segs[segs.length - 1];
+    if (last && last.reg === reg) { last.to = x.km; if (!last.states.includes(x.st)) last.states.push(x.st); } else segs.push({ reg, from:x.km, to:x.km, states:[x.st] }); });
+  const price = reg => fp.regions[reg] ? fp.regions[reg].price : (fp.regions.NUS ? fp.regions.NUS.price : null);
+  const period = (fp.regions.NUS || Object.values(fp.regions)[0] || {}).period || '';
+  const rangeMi = now * mpg, reserveMi = cap * mpg * 0.15;
+  // truck stops with their region and distance along the route
+  const stops = (state.tsStops || []).map(t => {
+    let bi = 0, bd = Infinity; r.coords.forEach((c, i) => { const d = (c[0]-t.lon)**2 + (c[1]-t.lat)**2; if (d < bd){ bd = d; bi = i; } });
+    return { ...t, mi: rs.cum[bi] * kmToMi, reg: PADD[stCode(t.st)] };
+  }).filter(t => t.reg && price(t.reg) != null).sort((a, b) => a.mi - b.mi);
+  // reachable before the reserve: pick the cheapest region, latest stop in it (buy as late as possible = cheapest + less carried weight)
+  const reach = stops.filter(t => t.mi <= rangeMi * 0.9);   // keep a 10% safety margin on what is in the tank
+  const best = reach.length ? reach.reduce((a, b) => price(b.reg) < price(a.reg) || (price(b.reg) === price(a.reg) && b.mi > a.mi) ? b : a) : null;
+  const worstReg = segs.reduce((a, s) => price(s.reg) > price(a.reg) ? s : a, segs[0]);
+  const left = best ? Math.max(0, now - best.mi / mpg) : 0;                       // fuel left when reaching the stop
+  const fill = best ? Math.max(0, Math.min(cap - left, (tripMi - best.mi) / mpg + cap * 0.15 - left)) : 0;   // enough to finish with a 15% reserve
+  const save = best && worstReg ? (price(worstReg.reg) - price(best.reg)) * fill : 0;
+  const needStop = now * mpg < tripMi + reserveMi;
+  out.innerHTML = `
+    <div class="note" style="margin-bottom:6px">Trip ${tripMi.toFixed(0)} mi · about <b>${galNeeded.toFixed(0)} gal</b> at ${mpg} mpg · est. fuel cost <b>$${(galNeeded * (segs.reduce((s, x) => s + price(x.reg) * (x.to - x.from + 1e-9), 0) / Math.max(1e-9, segs.reduce((s, x) => s + (x.to - x.from + 1e-9), 0)))).toFixed(0)}</b></div>
+    ${segs.map(sg => `<div class="near"><span>${sg.states.join(', ')} · <span class="note">${PADD_NAME[sg.reg] || sg.reg}</span></span><b>$${price(sg.reg).toFixed(3)}/gal</b></div>`).join('')}
+    <div class="note" style="margin:6px 0">EIA weekly average, week of ${period}</div>
+    ${!needStop ? `<div class="big ok">✅ No fuel stop needed</div><div class="note">You have enough fuel (${(now * mpg).toFixed(0)} mi range) for this trip with a 15% reserve.</div>`
+      : best ? `<div class="big">⛽ Fill up at ${best.name}</div>
+        <div class="note">${best.addr || ''} · mile ${best.mi.toFixed(0)} · ${PADD_NAME[best.reg]} diesel about <b>$${price(best.reg).toFixed(3)}</b>/gal</div>
+        <div style="margin-top:4px">Buy about <b>${fill.toFixed(0)} gal</b>${save > 1 ? ` · saves about <b class="ok">$${save.toFixed(0)}</b> vs filling in the ${PADD_NAME[worstReg.reg]} region` : ''}</div>
+        <button class="link" onclick="map.flyTo({center:[${best.lon},${best.lat}],zoom:13})">Show on map</button>`
+      : `<div class="warn">No truck stop found within your fuel range (${rangeMi.toFixed(0)} mi). Refuel at the nearest station.</div>`}`;
+}
+$('fuelgo').onclick = () => fuelPlan();
+
 // ---------- Traffic lights along the route (OpenStreetMap via the free Overpass API) ----------
 const OVERPASS = 'https://overpass-api.de/api/interpreter';
 async function signals(coords){
@@ -1534,7 +1653,7 @@ async function selectRoute(i){
   status('Route changed. Re-checking bridges, parking, truck stops and incidents…');
   const car = state.car;
   await Promise.all([
-    Promise.all([ parking(r.coords), truckStops(r.coords) ]).then(() => hosAdviser(r, state.trip.b.label)).then(() => breakPlanner(r, state.trip.b.label)),
+    Promise.all([ parking(r.coords), truckStops(r.coords) ]).then(() => hosAdviser(r, state.trip.b.label)).then(() => breakPlanner(r, state.trip.b.label)).then(() => fuelPlan()),
     bridges(r.coords, car ? car.coords : null), incidents(r.coords), signals(r.coords) ]);
   status('Done.');
 }

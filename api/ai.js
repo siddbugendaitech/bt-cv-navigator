@@ -4,7 +4,10 @@
 const PROMPT = trip => 'You are an assistant for a US commercial truck driver. Using federal hours-of-service rules '
   + '(11 hours driving limit, 30-minute break after 8 hours of driving, 10 hours off duty before driving again), '
   + 'advise when and where to take breaks on this trip, which stop to sleep at if needed, and which nearby food, '
-  + 'repair and fuel options to use. Only use places listed in the data. Reply in at most 6 short bullet points, plain text.\n\n'
+  + 'repair and fuel options to use. Only use places listed in the data. '
+  + 'The data includes "driverHabits": the driver\'s own usual routine (hours they like to drive per day, how often and how long they '
+  + 'usually stop, preferred meal times, whether they prefer sleeping at truck stops or rest areas). Fit the plan to those habits '
+  + 'whenever the federal rules allow it, and say plainly when a habit would break a rule. Reply in at most 6 short bullet points, plain text.\n\n'
   + 'Trip data (JSON):\n' + JSON.stringify(trip).slice(0, 8000);
 
 async function gemini(key, prompt){
