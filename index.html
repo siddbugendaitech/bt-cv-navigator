@@ -188,6 +188,11 @@
       <button class="link" id="sample">Use sample trip: Chicago → Indianapolis (I-65)</button>
       <label>Travel by</label>
       <select id="tmode"><option value="truck">🚛 Truck (truck-safe route)</option><option value="car">🚗 Car</option><option value="pedestrian">🚶 Walking</option></select>
+      <div class="row" style="margin-top:6px">
+        <label class="chk"><input id="av-toll" type="checkbox"> Avoid tolls</label>
+        <label class="chk"><input id="av-hwy" type="checkbox"> Avoid highways</label>
+      </div>
+      <div id="stops"></div>
       <button class="primary" id="go">Plan truck-safe route</button>
       <div id="navbtns" style="display:none">
         <button class="go2" id="navstart">🧭 Start navigation</button>
@@ -367,7 +372,9 @@ if (location.protocol.startsWith('http') && location.port !== '8765') {
 }
 
 // ---------- Map ----------
+let satOn = false;
 function tileUrl(){
+  if (key() && satOn) return `https://api.tomtom.com/map/1/tile/sat/main/{z}/{x}/{y}.jpg?key=${encodeURIComponent(key())}`;
   return key()
     ? `https://api.tomtom.com/map/1/tile/basic/night/{z}/{x}/{y}.png?key=${encodeURIComponent(key())}&tileSize=256`
     : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -380,6 +387,18 @@ const map = new maplibregl.Map({
   center:[-87.2,40.8], zoom:6
 });
 map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
+// Map / Satellite switch (TomTom satellite photos + road-name overlay, same API key)
+map.addControl({
+  onAdd(){ const d = document.createElement('div'); d.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+    d.innerHTML = '<button id="satbtn" type="button" title="Satellite view" style="width:auto;min-width:96px;padding:0 10px;font-size:13px;font-weight:600;color:#1b1f24;background:#fff">🛰️ Satellite</button>';
+    d.firstChild.onclick = () => {
+      if (!key()) { status('Satellite view needs the TomTom key.', true); return; }
+      satOn = !satOn; setBaseTiles(); $('satbtn').innerHTML = satOn ? '🗺️ Map' : '🛰️ Satellite';
+      $('satbtn').title = satOn ? 'Back to map view' : 'Satellite view';
+    };
+    return d; },
+  onRemove(){}
+}, 'top-right');
 
 // ---------- API usage + cost tracker ----------
 // Free amounts are TomTom's monthly free allowance; prices are approximate pay-as-you-go rates per 1,000 requests (check the TomTom dashboard).
@@ -461,9 +480,13 @@ geo.on('error', e => { status('Live location: ' + (e.code === 1 ? 'permission de
 function flowUrl(){
   return `https://api.tomtom.com/traffic/map/4/tile/flow/relative0-dark/{z}/{x}/{y}.png?key=${encodeURIComponent(key())}&tileSize=256`;
 }
+function hybUrl(){ return `https://api.tomtom.com/map/1/tile/hybrid/main/{z}/{x}/{y}.png?key=${encodeURIComponent(key())}&tileSize=256`; }
 function setBaseTiles(){
   const src = map.getSource('base');
   if (src && src.setTiles) src.setTiles([tileUrl()]);
+  const hy = map.getSource('hyb');
+  if (hy && hy.setTiles) hy.setTiles([hybUrl()]);
+  if (map.getLayer('hyb')) map.setLayoutProperty('hyb', 'visibility', satOn && key() ? 'visible' : 'none');
   const fl = map.getSource('flow');
   if (fl && fl.setTiles) fl.setTiles([flowUrl()]);
 }
@@ -471,6 +494,8 @@ map.on('load', () => {
   for (const id of ['car','truck','alts']){
     map.addSource(id, { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
   }
+  map.addSource('hyb', { type:'raster', tileSize:256, tiles:[hybUrl()] });
+  map.addLayer({ id:'hyb', type:'raster', source:'hyb', layout:{ visibility:'none' } });
   map.addSource('flow', { type:'raster', tileSize:256, tiles:[flowUrl()] });
   map.addLayer({ id:'flow', type:'raster', source:'flow', layout:{ visibility:'none' }, paint:{ 'raster-opacity':.85 } });
   map.addLayer({ id:'car', type:'line', source:'car', paint:{ 'line-color':'#FF8A3D','line-width':4,'line-dasharray':[2,1.5],'line-opacity':.9 } });
@@ -599,12 +624,15 @@ function bridgeRelation(p, roads){
 
 let extOk = true;   // lanes + speed limits ("extended guidance"); switched off if the key doesn't include them
 async function route(a, b, params, withIns, alts){
-  const qs = new URLSearchParams({ key:key(), routeType:'fastest', traffic:'false', ...params,
+  const qs = new URLSearchParams({ key:key(), routeType:'fastest', traffic:'true', ...params,
     ...(withIns ? { instructionsType:'text', language:'en-US' } : {}) });
   const ext = withIns && extOk;
   if (ext) { qs.append('sectionType', 'lanes'); qs.append('sectionType', 'speedLimit'); }
-  if (alts) qs.set('maxAlternatives', String(alts));
-  const url = `https://api.tomtom.com/routing/1/calculateRoute/${a.lat},${a.lon}:${b.lat},${b.lon}/json?${qs}`;
+  const via = state.via || [];
+  if (alts && !via.length) qs.set('maxAlternatives', String(alts));          // TomTom gives no alternatives once stops are added
+  if (params.travelMode !== 'pedestrian') avoidList().forEach(x => qs.append('avoid', x));
+  const locs = [a, ...via, b].map(p => `${(+p.lat).toFixed(6)},${(+p.lon).toFixed(6)}`).join(':');
+  const url = `https://api.tomtom.com/routing/1/calculateRoute/${locs}/json?${qs}`;
   const r = await fetch(url);
   if (!r.ok && ext && (r.status === 400 || r.status === 403)) { extOk = false; return route(a, b, params, withIns, alts); }
   if (!r.ok) {
@@ -628,7 +656,7 @@ function parseRoute(rt){
   const lanes = secs.filter(x => x.sectionType === 'LANES' && x.lanes && x.lanes.length).map(x => ({ s:x.startPointIndex, e:x.endPointIndex, lanes:x.lanes }));
   const limits = secs.filter(x => x.sectionType === 'SPEED_LIMIT' && x.maxSpeedLimitInKmh).map(x => ({ s:x.startPointIndex, e:x.endPointIndex, kmh:x.maxSpeedLimitInKmh }));
   const roads = new Set(); ins.forEach(i => { [i.street, ...i.nums].forEach(x => roadTokens(x).forEach(t => roads.add(t))); });
-  return { coords, meters: rt.summary.lengthInMeters, secs: rt.summary.travelTimeInSeconds, ins, lanes, limits, roads };
+  return { coords, meters: rt.summary.lengthInMeters, secs: rt.summary.travelTimeInSeconds, delay: rt.summary.trafficDelayInSeconds || 0, ins, lanes, limits, roads };
 }
 const mi = m => (m / 1609.344).toFixed(1) + ' mi';
 const hm = s => { const h = Math.floor(s/3600), m = Math.round((s%3600)/60); return (h ? h + ' h ' : '') + m + ' min'; };
@@ -639,6 +667,32 @@ function endMarker(p, color){
   const el = document.createElement('div'); el.className = 'end'; el.style.background = color;
   return new maplibregl.Marker({ element:el }).setLngLat([p.lon, p.lat]).setPopup(new maplibregl.Popup().setText(p.label)).addTo(map);
 }
+
+// ---------- Route options: avoid tolls / highways, and stops along the way ----------
+function avoidList(){ const l = []; if ($('av-toll') && $('av-toll').checked) l.push('tollRoads'); if ($('av-hwy') && $('av-hwy').checked) l.push('motorways'); return l; }
+state.via = [];
+const stopCands = [];
+function stopCand(x){ stopCands.push(x); return stopCands.length - 1; }
+function stopBtn(x){ return `<button class="link addstop" onclick="event.stopPropagation();addStopC(${stopCand(x)})">＋ Add stop</button>`; }
+function renderStops(){
+  const v = state.via || [];
+  $('stops').innerHTML = v.length ? `<div class="note" style="margin-top:8px"><b>Stops on the way</b> (in order)</div>` + v.map((x, i) =>
+    `<div class="rep"><span>${i + 1}. ${x.icon || '📍'} ${x.label}</span><button class="link" onclick="removeStop(${i})">✕ Remove</button></div>`).join('') : '';
+}
+window.addStopC = i => {
+  const x = stopCands[i]; if (!x) return;
+  if ((state.via || []).length >= 3) { toast('Up to 3 stops for now', '#FF8A3D'); return; }
+  if (state.via.some(v => Math.abs(v.lon - x.lon) < 1e-5 && Math.abs(v.lat - x.lat) < 1e-5)) { toast('Already a stop', '#FF8A3D'); return; }
+  // keep stops in route order: sort by distance along the current route
+  state.via.push({ lon:x.lon, lat:x.lat, label:x.name, icon:x.icon });
+  const rc = state.routeCoords;
+  if (rc) { const at = p => { let bi = 0, bd = Infinity; rc.forEach((c, k) => { const d = (c[0]-p.lon)**2 + (c[1]-p.lat)**2; if (d < bd){ bd = d; bi = k; } }); return bi; };
+    state.via.sort((p, q) => at(p) - at(q)); }
+  renderStops(); toast(`${x.icon || '📍'} Stop added: ${x.name}`, '#3DDC97'); $('go').click();
+};
+window.removeStop = i => { state.via.splice(i, 1); renderStops(); if (state.trip) $('go').click(); };
+['from', 'to'].forEach(id => $(id).addEventListener('input', () => { if (state.via.length) { state.via = []; renderStops(); } }));
+['av-toll', 'av-hwy'].forEach(id => $(id).addEventListener('change', () => { if (state.trip) $('go').click(); }));
 
 $('go').onclick = async () => {
   if (!key()) { status('Paste your TomTom API key first.', true); return; }
@@ -656,7 +710,7 @@ $('go').onclick = async () => {
     const a = await resolve('from'), bAddr = await resolve('to');
     const b = facilityDestination(bAddr);
     endMarkers.forEach(m => m.remove());
-    endMarkers = [ endMarker(a, '#3DDC97'), endMarker(b, '#FF8A3D') ];
+    endMarkers = [ endMarker(a, '#3DDC97'), endMarker(b, '#FF8A3D'), ...(state.via || []).map(v => endMarker(v, '#FFD54A')) ];
     const [tr, cr] = await Promise.allSettled([ route(a, b, truckParams(), true, 2), route(a, b, { travelMode:'car' }, true) ]);
     const truck = tr.status === 'fulfilled' ? tr.value : null;
     const car   = cr.status === 'fulfilled' ? cr.value : null;
@@ -673,7 +727,7 @@ $('go').onclick = async () => {
     const prof = `${$('hft').value}′${$('hin').value}″, ${(+$('wt').value).toLocaleString()} lb truck${$('haz').checked ? ', hazmat' : ''}`;
     let html = '';
     html += truck
-      ? `<div class="res"><span class="sw" style="background:#5CD3FF"></span><div><div class="big">${mi(truck.meters)} · ${hm(truck.secs)}</div><div class="note">Truck-safe route for a ${prof}</div></div></div>`
+      ? `<div class="res"><span class="sw" style="background:#5CD3FF"></span><div><div class="big">${mi(truck.meters)} · ${hm(truck.secs)}</div><div class="note">Truck-safe route for a ${prof}${truck.delay >= 60 ? ` · <span class="warn">includes ${hm(truck.delay)} of live traffic delay</span>` : ' · live traffic: no delay'}${(state.via || []).length ? ` · ${state.via.length} stop${state.via.length > 1 ? 's' : ''}` : ''}${avoidList().length ? ' · avoiding ' + avoidList().map(x => x === 'tollRoads' ? 'tolls' : 'highways').join(' and ') : ''}</div></div></div>`
       : `<div class="res"><span class="sw" style="background:#5CD3FF"></span><div><div class="big warn">No truck-legal route found</div><div class="note">For a ${prof}. TomTom says: ${tr.reason.message}</div></div></div>`;
     html += car
       ? `<div class="res"><span class="sw" style="background:#FF8A3D"></span><div><div class="big">${mi(car.meters)} · ${hm(car.secs)}</div><div class="note">Car GPS route, not checked for height, weight or hazmat</div></div></div>`
@@ -814,7 +868,7 @@ async function truckStops(coords){
     poiMarker(x.position.lon, x.position.lat, '⛽', '#3DDC97', `<b>⛽ ${name}</b><br><span style="font-size:12px">${(x.address && x.address.freeformAddress) || ''}${x.detourTime != null ? '<br>Detour: ' + Math.round(x.detourTime/60) + ' min' : ''}</span>`);
   });
   $('ts').innerHTML = res.length
-    ? res.slice(0, 8).map(x => `<div class="rep"><span>⛽ <b>${(x.poi && x.poi.name) || 'Truck stop'}</b><br><span class="note">${(x.address && x.address.freeformAddress) || ''}</span></span><span class="note">${x.detourTime != null ? '+' + Math.round(x.detourTime/60) + ' min' : ''}</span></div>`).join('') + (res.length > 8 ? `<div class="note">+ ${res.length - 8} more on the map</div>` : '')
+    ? res.slice(0, 8).map(x => `<div class="rep"><span>⛽ <b>${(x.poi && x.poi.name) || 'Truck stop'}</b><br><span class="note">${(x.address && x.address.freeformAddress) || ''}</span><br>${stopBtn({ lon:x.position.lon, lat:x.position.lat, name:(x.poi && x.poi.name) || 'Truck stop', icon:'⛽' })}</span><span class="note">${x.detourTime != null ? '+' + Math.round(x.detourTime/60) + ' min' : ''}</span></div>`).join('') + (res.length > 8 ? `<div class="note">+ ${res.length - 8} more on the map</div>` : '')
     : '<div class="note">No truck stops found within a 10-minute detour.</div>';
   $('tscard').style.display = 'block';
 }
@@ -1136,10 +1190,11 @@ async function breakPlanner(truck, destLabel){
     <div class="bk">
       <div style="cursor:pointer" onclick="btcvBreak(${k})"><b>${b.type}</b><br>
         <span>${b.kind} ${b.name}</span> <span class="note">· ${mi(b.km * 1000)} in · around ${clock(b.eta)}${b.info ? ' · ' + b.info : ''}</span></div>
-      <div class="note" style="margin:4px 0 6px">Why: ${b.why}</div>
+      <div class="note" style="margin:4px 0 2px">Why: ${b.why}</div>
+      <div style="margin-bottom:4px">${stopBtn({ lon:b.lon, lat:b.lat, name:b.name, icon:b.kind })}</div>
       ${NEAR.map(n => { const l = b.near[n.id];
         return `<div class="near"><span>${n.icon} <b>${n.label}</b>: ${l == null ? '<span class="warn">not available</span>' : l.length ? l.slice(0, 2).map(x => x.name).join(', ') : '<span class="note">none within 3 mi</span>'}</span>
-          <span class="note">${l && l.length ? (l[0].dist / 1609.344).toFixed(1) + ' mi' : ''}</span></div>`; }).join('')}
+          <span class="note">${l && l.length ? (l[0].dist / 1609.344).toFixed(1) + ' mi ' + stopBtn({ lon:l[0].lon, lat:l[0].lat, name:l[0].name, icon:n.icon }) : ''}</span></div>`; }).join('')}
     </div>`).join('');
 }
 // Ask an AI model to explain the plan in plain words (needs ANTHROPIC_API_KEY set in Vercel)
@@ -1332,11 +1387,24 @@ const walking = () => $('tmode').value === 'pedestrian';
 const fmtD = m => m < 160 ? Math.max(10, Math.round(m * 3.28084 / 10) * 10) + ' ft' : (m / 1609.344 < 10 ? (m / 1609.344).toFixed(1) : Math.round(m / 1609.344)) + ' mi';
 const sayD = m => m < 160 ? Math.max(10, Math.round(m * 3.28084 / 50) * 50) + ' feet' : (m / 1609.344).toFixed(1).replace(/\.0$/, '') + ' miles';
 const lc = t => t ? t.charAt(0).toLowerCase() + t.slice(1) : t;
-let voiceOn = true;
-function speak(t){
-  if (!voiceOn || !window.speechSynthesis) return;
+// Sound: 'all' = directions + alerts, 'alerts' = only alerts (no turn-by-turn), 'mute' = silent
+let soundMode = 'all';
+try { soundMode = localStorage.getItem('btcv_sound') || 'all'; } catch(_){}
+const SOUND = { all:{ icon:'🔊', label:'Sound on: directions and alerts' }, alerts:{ icon:'🔔', label:'Alerts only: no turn-by-turn voice' }, mute:{ icon:'🔇', label:'Sound off' } };
+// pick the clearest English voice the phone/computer has (natural/neural voices first)
+let bestVoice = null;
+function pickVoice(){
+  if (!window.speechSynthesis) return;
+  const vs = speechSynthesis.getVoices().filter(v => /^en[-_]US/i.test(v.lang) || /^en/i.test(v.lang));
+  const score = v => (/natural|neural|enhanced|premium/i.test(v.name) ? 40 : 0) + (/google us english|samantha|aria|jenny|ava|allison|zira/i.test(v.name) ? 20 : 0)
+    + (/^en[-_]US/i.test(v.lang) ? 10 : 0) + (v.localService ? 2 : 0) - (/compact|novelty|whisper|bad news|bells|zarvox|trinoids/i.test(v.name) ? 50 : 0);
+  bestVoice = vs.sort((a, b) => score(b) - score(a))[0] || null;
+}
+if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function speak(t, kind){
+  if (soundMode === 'mute' || (soundMode === 'alerts' && kind === 'dir') || !window.speechSynthesis) return;
   countApi('voice');
-  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'en-US'; u.rate = 1; speechSynthesis.speak(u); } catch(_){}
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'en-US'; if (bestVoice) u.voice = bestVoice; u.rate = 0.98; u.pitch = 1; speechSynthesis.speak(u); } catch(_){}
 }
 function bearingOf(a, b){
   const toR = Math.PI / 180, y = Math.sin((b[0]-a[0]) * toR) * Math.cos(b[1] * toR),
@@ -1380,6 +1448,9 @@ function navCamera(p, bearing, dur){
 }
 function navUpdate(p, gpsHeading, speed){
   if (!nav.on || nav.busy) return;
+  // passed a planned stop: drop it so a reroute does not send the truck back to it
+  if (state.via && state.via.length) { const v = state.via[0], dx = (p[0] - v.lon) * 111.32 * Math.cos(v.lat * Math.PI / 180), dy = (p[1] - v.lat) * 110.57;
+    if (Math.hypot(dx, dy) < 0.2) { state.via.shift(); renderStops(); toast(`📍 Reached stop: ${v.label}`, '#3DDC97'); speak('You have reached your stop.'); } }
   const pr = project(p);
   const offLimit = walking() ? 0.035 : 0.06;
   if (pr.off > offLimit && Date.now() - nav.lastReroute > 12000) { navReroute(p); return; }
@@ -1437,8 +1508,8 @@ function navUpdate(p, gpsHeading, speed){
     if (!nav.spoken.arrived) { nav.spoken.arrived = 1; speak('You have arrived at your destination.'); toast('🏁 You have arrived', '#3DDC97'); setTimeout(navExit, 6000); }
     return;
   }
-  if (dist <= now && !nav.spoken[k + 'n']) { nav.spoken[k + 'n'] = nav.spoken[k + 'p'] = 1; speak(ins.msg || 'Continue'); }
-  else if (dist <= pre && dist > now && !nav.spoken[k + 'p']) { nav.spoken[k + 'p'] = 1; speak('In ' + sayD(dist) + ', ' + lc(ins.msg)); }
+  if (dist <= now && !nav.spoken[k + 'n']) { nav.spoken[k + 'n'] = nav.spoken[k + 'p'] = 1; speak(ins.msg || 'Continue', 'dir'); }
+  else if (dist <= pre && dist > now && !nav.spoken[k + 'p']) { nav.spoken[k + 'p'] = 1; speak('In ' + sayD(dist) + ', ' + lc(ins.msg), 'dir'); }
 }
 async function navReroute(p){
   if (nav.busy) return;
@@ -1467,7 +1538,7 @@ async function navStart(src){
   if (src === 'demo') {
     const p0 = nav.coords[0], b0 = bearingOf(nav.coords[0], nav.coords[Math.min(3, nav.coords.length - 1)]);
     navMarker(p0, b0); $('navmsg').textContent = 'Starting…';
-    await fly(p0, b0); speak(intro);
+    await fly(p0, b0); speak(intro, 'dir');
     const kmps = nav.total / nav.route.secs, mult = walking() ? 4 : 3;      // a bit faster than real life so the demo moves
     nav.demoT = setInterval(() => {
       if (nav.busy) return;
@@ -1487,7 +1558,7 @@ async function navStart(src){
       nav.lastFix = p;
       const pr = project(p);
       if (pr.off > 25) { toast(`📱 You are ${(pr.off / 1.609).toFixed(0)} mi from this route. Use "📍 Use my current location" as the start, plan again, then start.`, '#FFC53D'); navExit(); return; }
-      navMarker(p, pr.bearing); await fly(p, pr.bearing); speak(intro);
+      navMarker(p, pr.bearing); await fly(p, pr.bearing); speak(intro, 'dir');
     }
     nav.lastFix = p;
     navUpdate(p, c.heading, c.speed);
@@ -1596,7 +1667,7 @@ async function fuelPlan(){
       : best ? `<div class="big">⛽ Fill up at ${best.name}</div>
         <div class="note">${best.addr || ''} · mile ${best.mi.toFixed(0)} · ${PADD_NAME[best.reg]} diesel about <b>$${price(best.reg).toFixed(3)}</b>/gal</div>
         <div style="margin-top:4px">Buy about <b>${fill.toFixed(0)} gal</b>${save > 1 ? ` · saves about <b class="ok">$${save.toFixed(0)}</b> vs filling in the ${PADD_NAME[worstReg.reg]} region` : ''}</div>
-        <button class="link" onclick="map.flyTo({center:[${best.lon},${best.lat}],zoom:13})">Show on map</button>`
+        <button class="link" onclick="map.flyTo({center:[${best.lon},${best.lat}],zoom:13})">Show on map</button> ${stopBtn({ lon:best.lon, lat:best.lat, name:best.name, icon:'⛽' })}`
       : `<div class="warn">No truck stop found within your fuel range (${rangeMi.toFixed(0)} mi). Refuel at the nearest station.</div>`}`;
 }
 $('fuelgo').onclick = () => fuelPlan();
@@ -1693,7 +1764,13 @@ $('navbot').querySelector('.eta').onclick = () => navSheet(!$('navsheet').classL
 $('navstart').onclick = () => navStart('gps');
 $('navdemo').onclick = () => navStart('demo');
 $('navexit').onclick = navExit;
-$('navvoice').onclick = () => { voiceOn = !voiceOn; $('navvoice').textContent = voiceOn ? '🔊' : '🔇'; if (!voiceOn) try { speechSynthesis.cancel(); } catch(_){} };
+$('navvoice').textContent = SOUND[soundMode].icon;
+$('navvoice').onclick = () => {
+  soundMode = { all:'alerts', alerts:'mute', mute:'all' }[soundMode];
+  try { localStorage.setItem('btcv_sound', soundMode); } catch(_){}
+  $('navvoice').textContent = SOUND[soundMode].icon; toast(SOUND[soundMode].icon + ' ' + SOUND[soundMode].label, '#5CD3FF');
+  if (soundMode === 'mute') try { speechSynthesis.cancel(); } catch(_){}
+};
 $('navcenter').onclick = () => { nav.follow = true; if (nav.marker) navCamera(nav.marker.getLngLat().toArray(), nav.bearing, 600); };
 map.on('dragstart', () => { if (nav.on) nav.follow = false; });   // finger moves the map: stop following until ◎ is pressed
 document.addEventListener('visibilitychange', async () => {       // the screen lock is released when the tab hides; ask again
