@@ -6,6 +6,7 @@
 <title>BT_CV_Navigator – Truck Navigation POC</title>
 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <style>
   :root{--bg:#0A1428;--panel:#12223F;--panel2:#1A2D52;--ink:#EAF0FA;--muted:#9DB0CF;--blue:#2F8CFF;--cyan:#5CD3FF;--orange:#FF8A3D;--green:#3DDC97;--line:rgba(255,255,255,.12)}
   *{box-sizing:border-box}
@@ -44,6 +45,11 @@
   .rep{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px}
   .rep:last-child{border-bottom:none}
   .rep .acts button{padding:4px 7px;font-size:12px;margin-left:4px}
+  .pin.unconf{border-style:dashed;opacity:.8}
+  .acctin{width:100%;margin-top:6px}
+  .lb{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #22345A;font-size:13px}
+  .lb.me{color:#5CD3FF;font-weight:700}
+  .rk{font-size:11px;padding:1px 7px;border-radius:9px;background:#22345A;margin-left:6px}
   .pin{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:pointer}
   .end{width:16px;height:16px;border-radius:50%;border:3px solid #fff}
   #legend{position:absolute;top:12px;left:12px;background:rgba(10,20,40,.88);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12px;z-index:2}
@@ -320,9 +326,20 @@
       <div class="note" style="margin-top:6px">Counts every request this browser makes, even to free APIs, and estimates what it would cost on pay-as-you-go. Saved in this browser only; the real product would log usage on the server for all users.</div>
     </div>
 
+    <div class="card" id="acctcard">
+      <h2>👤 Driver account and ranks</h2>
+      <div id="acct"><div class="note">Loading…</div></div>
+      <div class="note" style="margin:12px 0 4px"><b>Top drivers</b> (dummy drivers marked 🤖)</div>
+      <div id="lboard"></div>
+      <div class="note" style="margin-top:8px">Points: +5 per report, +3 when another driver confirms it, +1 for each vote you give, −10 if your report is voted away.
+        Ranks: Rookie 0 · Road Dog 100 · Gear Jammer 500 · Highway Captain 1,500 · Road King 5,000 · Million Miler 15,000.
+        From Gear Jammer up, your reports show as confirmed straight away.</div>
+    </div>
+
     <div class="card">
       <h2>4 · Driver reports</h2>
-      <div class="note" style="margin-bottom:8px">Pick a type, then click the map. Every report expires on its own timer; drivers confirm or dismiss it.</div>
+      <div id="cloudstat" class="note" style="margin-bottom:6px"></div>
+      <div class="note" style="margin-bottom:8px">Pick a type, then click the map near where you are. Every report expires on its own timer; drivers confirm or dismiss it.</div>
       <div class="rtypes" id="rtypes"></div>
       <label class="chk"><input id="fast" type="checkbox" checked> Demo mode: speed up time (1 minute passes every second)</label>
       <div id="reps" style="margin-top:8px"></div>
@@ -1323,17 +1340,14 @@ map.on('click', e => {
     showFacility(state.dest, false); status('Truck entrance saved. Click "Plan truck-safe route" to route to it.');
     return;
   }
-  const t = TYPES[state.placing];
-  const reps = loadReps();
-  reps.push({ id: Date.now() + '' + Math.random().toString(36).slice(2,6), type: state.placing,
-              lat: e.lngLat.lat, lon: e.lngLat.lng, expires: Date.now() + t.ttl * unit(), ups: 0, downs: 0 });
-  saveReps(reps);
+  const type = state.placing;
   document.querySelectorAll('#rtypes button').forEach(x => x.classList.remove('on'));
   state.placing = null; $('mode').style.display = 'none'; map.getCanvas().style.cursor = '';
-  renderReports();
+  submitReport(type, e.lngLat.lat, e.lngLat.lng);
 });
 
 function vote(id, up){
+  if (String(id).startsWith('c')) { cloudVote(+String(id).slice(1), up); return; }
   const reps = loadReps(), r = reps.find(x => x.id === id); if (!r) return;
   const left = r.expires - Date.now();
   if (up) { r.ups++; r.expires = Date.now() + left + TYPES[r.type].ttl * unit() * 0.5; }   // confirmation extends life
@@ -1352,29 +1366,170 @@ function renderReports(){
   const now = Date.now();
   const alive = reps.filter(r => r.expires > now);
   if (alive.length !== reps.length) saveReps(alive);
-  reps = alive;
+  reps = alive.concat(cloud.reps.filter(r => r.expires > now));
+  state.allReps = reps;
   // markers
   Object.keys(state.markers).forEach(id => { if (!reps.find(r => r.id === id)) { state.markers[id].remove(); delete state.markers[id]; } });
   reps.forEach(r => {
     const t = TYPES[r.type];
-    const html = `<b>${t.icon} ${t.label}</b><br><span style="font-size:12px">Expires in ${fmtLeft(r.expires - now)} · 👍 ${r.ups}</span><br>
+    const left = r.cloud ? fmtReal(r.expires - now) : fmtLeft(r.expires - now);
+    const who = r.cloud ? `<br><span style="font-size:12px">${r.confirmed ? '✅ confirmed' : '⏳ unconfirmed'} · by ${r.by || 'a driver'} (${r.rank || 'Rookie'})${r.mine ? ' · you' : ''}</span>` : '<br><span style="font-size:12px">📱 this device only</span>';
+    const html = `<b>${t.icon} ${t.label}</b><br><span style="font-size:12px">Expires in ${left} · 👍 ${r.ups}${r.cloud ? ' · 👎 ' + r.downs : ''}</span>${who}<br>
       <button onclick="btcvVote('${r.id}',true)" style="margin-top:6px">👍 Still there</button>
       <button onclick="btcvVote('${r.id}',false)" style="margin-top:6px">👎 Not there</button>`;
     if (!state.markers[r.id]) {
-      const el = document.createElement('div'); el.className = 'pin'; el.style.background = t.color; el.textContent = t.icon;
+      const el = document.createElement('div'); el.className = 'pin' + (r.cloud && !r.confirmed ? ' unconf' : ''); el.style.background = t.color; el.textContent = t.icon;
       state.markers[r.id] = new maplibregl.Marker({ element:el }).setLngLat([r.lon, r.lat]).setPopup(new maplibregl.Popup({ offset:16 }).setHTML(html)).addTo(map);
     } else {
       state.markers[r.id].getPopup().setHTML(html);
+      state.markers[r.id].getElement().classList.toggle('unconf', !!(r.cloud && !r.confirmed));
     }
   });
   // list
   $('reps').innerHTML = reps.length ? reps.map(r => {
     const t = TYPES[r.type];
-    return `<div class="rep"><span>${t.icon} ${t.label}<br><span class="note">expires in ${fmtLeft(r.expires - now)} · 👍 ${r.ups}${r.type === 'closure' ? ' · <span class="warn">only report type that may change routes</span>' : ''}</span></span>
+    return `<div class="rep"><span>${t.icon} ${t.label}${r.cloud ? (r.confirmed ? ' <span class="ok">✅</span>' : ' <span class="note">⏳</span>') : ' <span class="note">📱</span>'}<br><span class="note">expires in ${r.cloud ? fmtReal(r.expires - now) : fmtLeft(r.expires - now)} · 👍 ${r.ups}${r.cloud ? ' · by ' + (r.by || 'a driver') : ' · this device only'}${r.type === 'closure' ? ' · <span class="warn">only report type that may change routes</span>' : ''}</span></span>
       <span class="acts"><button onclick="btcvVote('${r.id}',true)">👍</button><button onclick="btcvVote('${r.id}',false)">👎</button></span></div>`;
   }).join('') : '<div class="note">No active reports.</div>';
 }
 setInterval(renderReports, 1000);
+
+// ---------- Shared reports, login, points (Supabase: free Postgres + login + live updates) ----------
+// The publishable key is meant to be public; the database's own rules (supabase/setup.sql) decide what anyone can do.
+const SB_URL = 'https://piqvipmfmtoaiuffhula.supabase.co', SB_KEY = 'sb_publishable_UeGz5ItzKRTDIgSM6912lQ_YhHSwPDR';
+const cloud = { sb:null, user:null, profile:null, reps:[], ok:null, voted:{} };
+try { if (window.supabase && window.supabase.createClient) cloud.sb = window.supabase.createClient(SB_URL, SB_KEY); } catch(_){ cloud.sb = null; }
+const esc = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+function fmtReal(ms){ const m = ms / 60000; return m >= 60 ? Math.floor(m/60) + ' h ' + Math.round(m%60) + ' min' : Math.max(0, Math.ceil(m)) + ' min'; }
+function cloudStat(){
+  $('cloudstat').innerHTML = !cloud.sb ? '⚪ Sharing service did not load: reports stay on this device.'
+    : cloud.ok === false ? '🔴 Shared database not set up yet (run supabase/setup.sql). Reports stay on this device.'
+    : cloud.user ? '🟢 <b>Live:</b> your reports are shared with every driver and confirmed by others.'
+    : '⚪ <b>Guest:</b> you see everyone\'s reports, but yours stay on this device. Sign in above to share them.';
+}
+// where am I? (navigation position, live GPS dot, or ask the browser once)
+function myPos(){
+  if (nav.on && nav.marker) { const l = nav.marker.getLngLat(); return Promise.resolve({ lat:l.lat, lon:l.lng }); }
+  if (state.me) return Promise.resolve({ lat:state.me.lat, lon:state.me.lon });
+  return new Promise(res => { if (!navigator.geolocation) return res(null);
+    navigator.geolocation.getCurrentPosition(p => { state.me = { lat:p.coords.latitude, lon:p.coords.longitude, label:'My location' }; res(state.me); },
+      () => res(null), { enableHighAccuracy:true, timeout:8000, maximumAge:30000 }); });
+}
+async function cloudLoad(){
+  if (!cloud.sb) { cloudStat(); return; }
+  const { data, error } = await cloud.sb.from('active_reports').select('*');
+  if (error) { cloud.ok = false; cloudStat(); return; }
+  cloud.ok = true;
+  cloud.reps = (data || []).map(r => ({ id:'c' + r.id, cid:r.id, cloud:true, type:r.type, lat:r.lat, lon:r.lon, expires:Date.parse(r.expires_at),
+    ups:r.ups, downs:r.downs, confirmed:r.confirmed, by:r.reporter_handle, rank:r.reporter_rank, mine: !!(cloud.user && r.reporter === cloud.user.id) }))
+    .filter(r => TYPES[r.type]);
+  cloudStat(); renderReports();
+}
+let cloudLoadT = null;
+const cloudSoon = () => { clearTimeout(cloudLoadT); cloudLoadT = setTimeout(cloudLoad, 400); };
+async function loadProfile(){
+  if (!cloud.sb || !cloud.user) { cloud.profile = null; renderAccount(); return; }
+  const { data } = await cloud.sb.from('profiles').select('handle,points,reports_made,reports_removed').eq('id', cloud.user.id).maybeSingle();
+  cloud.profile = data || { handle:(cloud.user.email || 'driver').split('@')[0], points:0, reports_made:0, reports_removed:0 };
+  renderAccount();
+}
+const RANKS = [[0,'Rookie'],[100,'Road Dog'],[500,'Gear Jammer'],[1500,'Highway Captain'],[5000,'Road King'],[15000,'Million Miler']];
+const rankOf = p => { let i = 0; RANKS.forEach((r, k) => { if (p >= r[0]) i = k; }); return { lvl:i + 1, name:RANKS[i][1], next:RANKS[i + 1] }; };
+function renderAccount(){
+  const a = $('acct');
+  if (!cloud.sb) { a.innerHTML = '<div class="note">Account service could not load. The app still works as a guest.</div>'; return; }
+  if (!cloud.user) {
+    a.innerHTML = `<div class="note">Driving works without an account. Sign in to share reports, confirm other drivers' reports and earn points.</div>
+      <input id="ac-email" class="acctin" type="email" placeholder="Email" autocomplete="email">
+      <input id="ac-pass" class="acctin" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
+      <div class="row" style="margin-top:8px"><button id="ac-in" style="flex:1">Sign in</button><button id="ac-up" style="flex:1">Create account</button></div>
+      <div id="ac-msg" class="note" style="margin-top:6px"></div>`;
+    const msg = (t, bad) => { $('ac-msg').innerHTML = t; $('ac-msg').className = bad ? 'warn' : 'note'; };
+    $('ac-in').onclick = async () => {
+      const { error } = await cloud.sb.auth.signInWithPassword({ email:$('ac-email').value.trim(), password:$('ac-pass').value });
+      if (error) msg(esc(error.message), true);
+    };
+    $('ac-up').onclick = async () => {
+      const { data, error } = await cloud.sb.auth.signUp({ email:$('ac-email').value.trim(), password:$('ac-pass').value, options:{ emailRedirectTo: location.origin } });
+      if (error) return msg(esc(error.message), true);
+      msg(data.session ? 'Account created. You are signed in.' : 'Account created. Check your email for the confirmation link, then sign in here.');
+    };
+    return;
+  }
+  const p = cloud.profile || { handle:'…', points:0, reports_made:0, reports_removed:0 }, rk = rankOf(p.points);
+  const pct = rk.next ? Math.round((p.points - RANKS[rk.lvl - 1][0]) / (rk.next[0] - RANKS[rk.lvl - 1][0]) * 100) : 100;
+  a.innerHTML = `<div class="big">${esc(p.handle)} <span class="rk">Lv ${rk.lvl} · ${rk.name}</span></div>
+    <div class="note">${esc(cloud.user.email || '')}</div>
+    <div style="margin-top:6px"><b>${p.points.toLocaleString()}</b> points · ${p.reports_made} reports${p.reports_removed ? ' · ' + p.reports_removed + ' voted away' : ''}</div>
+    <div style="height:8px;background:#22345A;border-radius:4px;margin:6px 0"><div style="height:8px;width:${pct}%;background:#3DDC97;border-radius:4px"></div></div>
+    <div class="note">${rk.next ? (rk.next[0] - p.points).toLocaleString() + ' points to ' + rk.next[1] : 'Top rank reached'}</div>
+    <div class="row" style="margin-top:8px"><input id="ac-handle" class="acctin" style="flex:2;margin:0" placeholder="Display name" value="${esc(p.handle)}"><button id="ac-save" style="flex:1">Save name</button></div>
+    <button id="ac-out" class="link" style="margin-top:6px">Sign out</button>`;
+  $('ac-save').onclick = async () => {
+    const { error } = await cloud.sb.rpc('set_handle', { p_handle:$('ac-handle').value });
+    if (error) toast(esc(error.message), '#FF5A5A'); else { toast('Name saved', '#3DDC97'); loadProfile(); loadBoard(); }
+  };
+  $('ac-out').onclick = () => cloud.sb.auth.signOut();
+}
+async function loadBoard(){
+  if (!cloud.sb) { $('lboard').innerHTML = ''; return; }
+  const { data, error } = await cloud.sb.from('leaderboard').select('id,handle,points,level,rank,is_dummy');
+  if (error) { $('lboard').innerHTML = '<div class="note">Leaderboard appears once the database is set up.</div>'; return; }
+  $('lboard').innerHTML = (data || []).slice(0, 12).map((r, i) => `<div class="lb${cloud.user && r.id === cloud.user.id ? ' me' : ''}">
+    <span>${i + 1}. ${r.is_dummy ? '🤖 ' : ''}${esc(r.handle)}<span class="rk">Lv ${r.level} · ${esc(r.rank)}</span></span><span>${(+r.points).toLocaleString()}</span></div>`).join('');
+}
+async function submitReport(type, lat, lon, here){
+  const t = TYPES[type];
+  if (cloud.sb && cloud.user && cloud.ok) {
+    const me = here || await myPos();
+    if (!me) { toast('Turn on location: reports must come from where you are.', '#FF5A5A'); return; }
+    const { data, error } = await cloud.sb.rpc('submit_report', { p_type:type, p_lat:lat, p_lon:lon, p_my_lat:me.lat, p_my_lon:me.lon });
+    if (error) { toast(`${t.icon} ${esc(error.message)}`, '#FF5A5A'); return; }
+    toast(data && data.merged ? `${t.icon} Already reported here: counted as a confirmation. +2 points` : `${t.icon} ${t.label} shared with all drivers. +5 points`, t.color);
+    speak(t.label + ' reported.'); cloudLoad(); loadProfile(); loadBoard();
+    return;
+  }
+  const reps = loadReps();
+  reps.push({ id: Date.now() + '' + Math.random().toString(36).slice(2,6), type, lat, lon, expires: Date.now() + t.ttl * unit(), ups:0, downs:0 });
+  saveReps(reps); renderReports();
+  toast(`${t.icon} ${t.label} saved on this device.${cloud.sb && cloud.ok ? '<br><span style="font-weight:400;font-size:13px">Sign in to share it with other drivers.</span>' : ''}`, t.color);
+  speak(t.label + ' reported.');
+}
+async function cloudVote(id, up){
+  if (!cloud.user) { toast('Sign in to confirm or dismiss shared reports.', '#FF8A3D'); return; }
+  const me = await myPos();
+  if (!me) { toast('Turn on location to confirm reports.', '#FF5A5A'); return; }
+  const { data, error } = await cloud.sb.rpc('vote_report', { p_id:id, p_up:up, p_my_lat:me.lat, p_my_lon:me.lon });
+  cloud.voted[id] = true;
+  if (error) { toast(esc(error.message), '#FF5A5A'); return; }
+  toast(data && data.removed ? 'Thanks: report removed. +1 point' : up ? '👍 Thanks for confirming. +1 point' : '👎 Thanks: marked not there. +1 point', '#3DDC97');
+  cloudLoad(); loadProfile(); loadBoard();
+}
+window.btcvCloudVote = (id, up) => { $('toast').style.display = 'none'; cloudVote(id, up); };
+// Waze-style alerts while navigating: announce reports ahead, and ask "still there?" when passing one
+const repWarned = new Set(), repAsked = new Set();
+function reportAlerts(p){
+  (state.allReps || []).forEach(r => {
+    const dx = (r.lon - p[0]) * 111.32 * Math.cos(p[1] * Math.PI / 180), dy = (r.lat - p[1]) * 110.57, km = Math.hypot(dx, dy), t = TYPES[r.type];
+    if (km <= 1.6 && !repWarned.has(r.id)) {
+      if (nav.coords && project([r.lon, r.lat]).off > 0.1) return;                  // only reports on our route
+      repWarned.add(r.id);
+      toast(`${t.icon} ${t.label} reported ahead · ${(km / 1.609).toFixed(1)} mi${r.cloud ? '<br><span style="font-weight:400;font-size:13px">' + (r.confirmed ? 'confirmed' : 'unconfirmed') + ' · by ' + esc(r.by || 'a driver') + '</span>' : ''}`, t.color);
+      speak(t.label + ' reported ahead.');
+    }
+    if (r.cloud && !r.mine && km <= 0.15 && !repAsked.has(r.id) && !cloud.voted[r.cid]) {
+      repAsked.add(r.id);
+      toast(`${t.icon} ${t.label}: still there?<div style="margin-top:8px"><button onclick="btcvCloudVote(${r.cid},true)">👍 Still there</button> <button onclick="btcvCloudVote(${r.cid},false)">👎 Not there</button></div>`, t.color);
+    }
+  });
+}
+if (cloud.sb) {
+  cloud.sb.auth.onAuthStateChange((_ev, session) => { cloud.user = session ? session.user : null; loadProfile(); cloudLoad(); loadBoard(); cloudStat(); });
+  cloud.sb.channel('reports-live').on('postgres_changes', { event:'*', schema:'public', table:'reports' }, cloudSoon).subscribe();
+  setInterval(cloudLoad, 30000); setInterval(loadBoard, 60000);
+}
+renderAccount(); cloudLoad(); loadBoard(); cloudStat();
+
 
 // ---------- Navigation mode: works like Google Maps ----------
 const nav = { on:false, src:null, watch:null, demoT:null, route:null, coords:null, cum:null, total:0, ins:[], spoken:{}, lastReroute:0,
@@ -1451,6 +1606,7 @@ function navUpdate(p, gpsHeading, speed){
   // passed a planned stop: drop it so a reroute does not send the truck back to it
   if (state.via && state.via.length) { const v = state.via[0], dx = (p[0] - v.lon) * 111.32 * Math.cos(v.lat * Math.PI / 180), dy = (p[1] - v.lat) * 110.57;
     if (Math.hypot(dx, dy) < 0.2) { state.via.shift(); renderStops(); toast(`📍 Reached stop: ${v.label}`, '#3DDC97'); speak('You have reached your stop.'); } }
+  reportAlerts(p);
   const pr = project(p);
   const offLimit = walking() ? 0.035 : 0.06;
   if (pr.off > offLimit && Date.now() - nav.lastReroute > 12000) { navReroute(p); return; }
@@ -1582,10 +1738,7 @@ Object.entries(TYPES).forEach(([k, t]) => {
     const p = nav.marker ? nav.marker.getLngLat() : (state.me ? { lat:state.me.lat, lng:state.me.lon } : null);
     $('repsheet').classList.remove('open');
     if (!p) { toast('No location yet, so the report was not added.', '#FF5A5A'); return; }
-    const reps = loadReps();
-    reps.push({ id: Date.now() + '' + Math.random().toString(36).slice(2,6), type:k, lat:p.lat, lon:p.lng, expires: Date.now() + t.ttl * unit(), ups:0, downs:0 });
-    saveReps(reps); renderReports();
-    toast(`${t.icon} ${t.label} reported. Thanks!`, t.color); speak(t.label + ' reported.');
+    submitReport(k, p.lat, p.lng, { lat:p.lat, lon:p.lng });
   };
   $('repgrid').appendChild(b);
 });
