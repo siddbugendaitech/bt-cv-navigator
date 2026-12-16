@@ -880,7 +880,7 @@ function renderReports(){
   const now = Date.now(), reps = localReps().concat(cloud.reps).filter(r => r.expires > now); state.reps = reps;
   Object.keys(state.markers).forEach(id => { if (!reps.find(r => r.id === id)) { state.markers[id].remove(); delete state.markers[id]; } });
   reps.forEach(r => { const t = TYPES[r.type];
-    const html = `<b>${t.icon} ${t.label}</b><br>${r.cloud ? (r.confirmed ? '✅ confirmed' : '⏳ unconfirmed') + ' · by ' + esc(r.by || 'a driver') + ' (' + esc(r.rank || 'Rookie') + ')' : '📱 this device only'}<br>Expires in ${fmtLeft(r.expires - now)} · 👍 ${r.ups}${r.cloud && !r.mine ? (cloud.user ? `<br><button onclick="vote('${r.id}',true)">👍 Still there</button><button onclick="vote('${r.id}',false)">👎 Not there</button>` : `<br><button onclick="openAccount()">Sign in to confirm or dismiss</button>`) : ''}`;
+    const html = `<b>${t.icon} ${t.label}</b><br>${r.cloud ? (r.confirmed ? '✅ confirmed' : '⏳ unconfirmed') + ' · by ' + esc(r.by || 'a driver') + ' (' + esc(r.rank || 'Rookie') + ')' : '📱 this device only'}<br>Expires in ${fmtLeft(r.expires - now)} · 👍 ${r.ups}${r.mine ? `<br><span class="muted">Your report</span><br><button onclick="removeMine('${r.id}')">🗑 Remove my report</button>` : ''}${!r.cloud ? `<br><button onclick="removeMine('${r.id}')">🗑 Remove</button>` : ''}${r.cloud && !r.mine ? (cloud.user ? `<br><button onclick="vote('${r.id}',true)">👍 Still there</button><button onclick="vote('${r.id}',false)">👎 Not there</button>` : `<br><button onclick="openAccount()">Sign in to confirm or dismiss</button>`) : ''}`;
     if (!state.markers[r.id]) { const el = document.createElement('div'); el.className = 'pin' + (r.cloud && !r.confirmed ? ' unconf' : ''); el.style.background = t.color; el.textContent = t.icon;
       state.markers[r.id] = new maplibregl.Marker({ element:el }).setLngLat([r.lon, r.lat]).setPopup(new maplibregl.Popup({ offset:16 }).setHTML(html)).addTo(map); }
     else { state.markers[r.id].getPopup().setHTML(html); state.markers[r.id].getElement().classList.toggle('unconf', !!(r.cloud && !r.confirmed)); } });
@@ -895,6 +895,13 @@ window.vote = async (id, up) => {
   const { data, error } = await cloud.sb.rpc('vote_report', { p_id:cid, p_up:up, p_my_lat:me.lat, p_my_lon:me.lon });
   if (error) return toast(esc(error.message), 'var(--red)');
   toast(data && data.removed ? 'Thanks: report removed. +1' : up ? '👍 Thanks for confirming. +1' : '👎 Thanks. +1', 'var(--green2)'); cloudLoad(); loadProfile();
+};
+window.removeMine = async id => {
+  document.querySelectorAll('.maplibregl-popup').forEach(x => x.remove());
+  if (!String(id).startsWith('c')) { saveLocal(localReps().filter(x => x.id !== id)); renderReports(); return toast('Report removed', 'var(--green2)', 2500); }
+  const { error } = await cloud.sb.rpc('remove_my_report', { p_id:+String(id).slice(1) });
+  if (error) return toast(/function|schema cache/i.test(error.message) ? 'Removing reports needs a one-time database update. Run supabase/remove_my_report.sql in Supabase.' : esc(error.message), 'var(--red)', 7000);
+  toast('🗑 Report removed. The 5 points it earned were taken back.', 'var(--green2)'); cloudLoad(); loadProfile();
 };
 const warned = new Set(), asked = new Set();
 function reportAlerts(p){
