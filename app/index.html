@@ -184,7 +184,7 @@
     <div id="fromrow" class="row"><span class="muted">From</span><input id="from" name="start" aria-label="Start" placeholder="My location" autocomplete="off"></div>
     <div id="qres"></div>
   </div>
-  <button class="roundbtn" id="avatar" aria-label="Profile">?</button>
+  <button class="roundbtn" id="avatar" aria-label="Account"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="#fff"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="#fff"/></svg></button>
 </div>
 
 <div id="fabs">
@@ -851,7 +851,7 @@ try { if (window.supabase) cloud.sb = window.supabase.createClient(SB_URL, SB_KE
 const localReps = () => { try { return JSON.parse(localStorage.getItem('btnav_reports') || '[]').filter(r => r.expires > Date.now()); } catch(_){ return []; } };
 const saveLocal = r => { try { localStorage.setItem('btnav_reports', JSON.stringify(r)); } catch(_){} };
 Object.entries(TYPES).forEach(([k, t]) => { const b = document.createElement('button'); b.innerHTML = `<b>${t.icon}</b>${t.label}`; b.onclick = () => { $('repsheet').classList.remove('open'); reportHere(k); }; $('repgrid').appendChild(b); });
-$('reportfab').onclick = () => { $('repmode').innerHTML = cloud.user ? 'Shared live with all drivers.' : cloud.ok ? '<span style="color:var(--amber)">Saved on this device only. Sign in (tap your profile) to share.</span>' : ''; $('repsheet').classList.add('open'); };
+$('reportfab').onclick = () => { $('repmode').innerHTML = cloud.user ? 'Shared live with all drivers.' : cloud.ok ? '<span style="color:var(--amber)">Saved on this device only.</span> <button class="link" onclick="openAccount()">Sign in to share</button>' : ''; $('repsheet').classList.add('open'); };
 $('repclose').onclick = () => $('repsheet').classList.remove('open');
 async function hereNow(){ if (nav.on && nav.last) return { lat:nav.last[1], lon:nav.last[0] }; return myPosOnce(); }
 async function reportHere(type){
@@ -864,7 +864,7 @@ async function reportHere(type){
     cloudLoad(); loadProfile(); return;
   }
   const l = localReps(); l.push({ id:'l' + Date.now(), type, lat:me.lat, lon:me.lon, expires:Date.now() + t.ttl * 60000, ups:0, downs:0 }); saveLocal(l); renderReports();
-  toast(`${t.icon} ${t.label} saved on this device.${cloud.ok ? '<br><span style="font-weight:400;font-size:13px">Sign in to share it with other drivers.</span>' : ''}`, t.color); speak(t.label + ' reported.');
+  toast(`${t.icon} ${t.label} saved on this device.${cloud.ok ? '<div><button onclick="openAccount()">Sign in to share it</button></div>' : ''}`, t.color, 7000); speak(t.label + ' reported.');
 }
 async function cloudLoad(){
   if (!cloud.sb) return;
@@ -880,7 +880,7 @@ function renderReports(){
   const now = Date.now(), reps = localReps().concat(cloud.reps).filter(r => r.expires > now); state.reps = reps;
   Object.keys(state.markers).forEach(id => { if (!reps.find(r => r.id === id)) { state.markers[id].remove(); delete state.markers[id]; } });
   reps.forEach(r => { const t = TYPES[r.type];
-    const html = `<b>${t.icon} ${t.label}</b><br>${r.cloud ? (r.confirmed ? '✅ confirmed' : '⏳ unconfirmed') + ' · by ' + esc(r.by || 'a driver') + ' (' + esc(r.rank || 'Rookie') + ')' : '📱 this device only'}<br>Expires in ${fmtLeft(r.expires - now)} · 👍 ${r.ups}${r.cloud && !r.mine ? `<br><button onclick="vote('${r.id}',true)">👍 Still there</button><button onclick="vote('${r.id}',false)">👎 Not there</button>` : ''}`;
+    const html = `<b>${t.icon} ${t.label}</b><br>${r.cloud ? (r.confirmed ? '✅ confirmed' : '⏳ unconfirmed') + ' · by ' + esc(r.by || 'a driver') + ' (' + esc(r.rank || 'Rookie') + ')' : '📱 this device only'}<br>Expires in ${fmtLeft(r.expires - now)} · 👍 ${r.ups}${r.cloud && !r.mine ? (cloud.user ? `<br><button onclick="vote('${r.id}',true)">👍 Still there</button><button onclick="vote('${r.id}',false)">👎 Not there</button>` : `<br><button onclick="openAccount()">Sign in to confirm or dismiss</button>`) : ''}`;
     if (!state.markers[r.id]) { const el = document.createElement('div'); el.className = 'pin' + (r.cloud && !r.confirmed ? ' unconf' : ''); el.style.background = t.color; el.textContent = t.icon;
       state.markers[r.id] = new maplibregl.Marker({ element:el }).setLngLat([r.lon, r.lat]).setPopup(new maplibregl.Popup({ offset:16 }).setHTML(html)).addTo(map); }
     else { state.markers[r.id].getPopup().setHTML(html); state.markers[r.id].getElement().classList.toggle('unconf', !!(r.cloud && !r.confirmed)); } });
@@ -889,7 +889,7 @@ setInterval(renderReports, 15000);
 window.vote = async (id, up) => {
   $('toast').style.display = 'none';
   if (!String(id).startsWith('c')) { const l = localReps(), r = l.find(x => x.id === id); if (r) { if (up) { r.ups++; r.expires += TYPES[r.type].ttl * 30000; } else r.expires = Date.now(); saveLocal(l); renderReports(); } return; }
-  if (!cloud.user) return toast('Sign in to confirm or dismiss reports.', 'var(--orange)');
+  if (!cloud.user) return toast('Sign in to confirm or dismiss reports.<div><button onclick="openAccount()">Sign in</button><button onclick="document.getElementById(\'toast\').style.display=\'none\'">Not now</button></div>', 'var(--orange)', 8000);
   const me = await hereNow(); if (!me) return toast('Turn on location to confirm reports.', 'var(--red)');
   const cid = +String(id).slice(1); cloud.voted[cid] = true;
   const { data, error } = await cloud.sb.rpc('vote_report', { p_id:cid, p_up:up, p_my_lat:me.lat, p_my_lon:me.lon });
@@ -901,16 +901,18 @@ function reportAlerts(p){
   (state.reps || []).forEach(r => { const t = TYPES[r.type], km = Math.hypot((r.lon - p[0]) * 111.32 * Math.cos(p[1] * Math.PI / 180), (r.lat - p[1]) * 110.57);
     if (km <= 1.6 && !warned.has(r.id) && projectOn(nav.coords, null, [r.lon, r.lat]).off <= .1) { warned.add(r.id);
       toast(`${t.icon} ${t.label} reported ahead · ${(km / 1.609).toFixed(1)} mi${r.cloud ? `<br><span style="font-weight:400;font-size:13px">${r.confirmed ? 'confirmed' : 'unconfirmed'} · ${esc(r.by || 'a driver')}</span>` : ''}`, t.color); speak(t.label + ' reported ahead.'); }
-    if (r.cloud && !r.mine && km <= .15 && !asked.has(r.id) && !cloud.voted[r.cid]) { asked.add(r.id);
+    if (r.cloud && !r.mine && cloud.user && km <= .15 && !asked.has(r.id) && !cloud.voted[r.cid]) { asked.add(r.id);
       toast(`${t.icon} ${t.label}: still there?<div><button onclick="vote('${r.id}',true)">👍 Still there</button><button onclick="vote('${r.id}',false)">👎 Not there</button></div>`, t.color, 9000); } });
 }
 
 // ---------- profile, login, ranks ----------
 const RANKS = [[0,'Rookie'],[100,'Road Dog'],[500,'Gear Jammer'],[1500,'Highway Captain'],[5000,'Road King'],[15000,'Million Miler']];
 const rankOf = p => { let i = 0; RANKS.forEach((r, k) => { if (p >= r[0]) i = k; }); return { lvl:i + 1, name:RANKS[i][1], next:RANKS[i + 1], base:RANKS[i][0] }; };
-$('avatar').onclick = () => { renderAccount(); loadBoard(); $('prof').classList.add('open'); };
+function openAccount(){ $('repsheet').classList.remove('open'); $('toast').style.display = 'none'; document.querySelectorAll('.maplibregl-popup').forEach(x => x.remove()); renderAccount(); loadBoard(); $('prof').classList.add('open'); setTimeout(() => { const e = $('ac-email'); if (e) e.focus(); }, 50); }
+window.openAccount = openAccount;
+$('avatar').onclick = openAccount;
 async function loadProfile(){
-  if (!cloud.sb || !cloud.user) { cloud.profile = null; $('avatar').textContent = '?'; renderAccount(); return; }
+  if (!cloud.sb || !cloud.user) { cloud.profile = null; $('avatar').innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="#fff"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="#fff"/></svg>'; renderAccount(); return; }
   const { data } = await cloud.sb.from('profiles').select('handle,points,reports_made,reports_removed').eq('id', cloud.user.id).maybeSingle();
   cloud.profile = data || { handle:(cloud.user.email || 'driver').split('@')[0], points:0, reports_made:0, reports_removed:0 };
   $('avatar').textContent = (cloud.profile.handle || '?').charAt(0).toUpperCase(); renderAccount();
@@ -943,7 +945,7 @@ async function loadBoard(){
   $('lboard').innerHTML = error ? '<div class="muted">Leaderboard not available.</div>' : (data || []).slice(0, 15).map((r, i) => `<div class="lb${cloud.user && r.id === cloud.user.id ? ' me' : ''}"><span>${i + 1}. ${r.is_dummy ? '🤖 ' : ''}${esc(r.handle)}<span class="rk">Lv ${r.level} · ${esc(r.rank)}</span></span><b>${(+r.points).toLocaleString()}</b></div>`).join('');
 }
 if (cloud.sb) {
-  cloud.sb.auth.onAuthStateChange((_e, s) => { cloud.user = s ? s.user : null; loadProfile(); cloudLoad(); if ($('prof').classList.contains('open')) loadBoard(); });
+  cloud.sb.auth.onAuthStateChange((_e, s) => { cloud.user = s ? s.user : null; Object.values(state.markers).forEach(m => m.remove()); state.markers = {}; loadProfile(); cloudLoad(); if (cloud.user) $('prof').classList.remove('open'); if ($('prof').classList.contains('open')) loadBoard(); });
   cloud.sb.channel('reports-live').on('postgres_changes', { event:'*', schema:'public', table:'reports' }, () => { clearTimeout(cloud.t); cloud.t = setTimeout(cloudLoad, 400); }).subscribe();
   setInterval(cloudLoad, 30000);
 }
