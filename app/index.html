@@ -58,12 +58,13 @@
   /* bottom sheet */
   #sheet{position:fixed;left:0;right:0;bottom:0;z-index:18;background:var(--bg);border-radius:20px 20px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.5);max-height:72vh;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom);transition:max-height .25s}
   #sheet.min{max-height:140px}
+  #sheet.mid{max-height:46vh}
   #grab{padding:8px 0 4px;display:flex;justify-content:center;cursor:pointer;flex:none}
   #grab span{width:42px;height:5px;border-radius:3px;background:var(--line)}
   #sheetbody{overflow-y:auto;overscroll-behavior:contain;padding:4px 14px 14px;flex:1}
   @media (min-width:900px){
     #sheet{left:12px;right:auto;bottom:12px;top:calc(80px + env(safe-area-inset-top));width:400px;max-height:none;border-radius:16px}
-    #sheet.min{max-height:none}
+    #sheet.min,#sheet.mid{max-height:none}
     #grab{display:none}
     #top{right:auto;width:400px}
     .maplibregl-ctrl-bottom-right{bottom:6px!important}
@@ -81,9 +82,10 @@
   .list .it .ic{width:34px;height:34px;border-radius:50%;background:var(--card2);display:flex;align-items:center;justify-content:center;flex:none}
   .list .it .tx{flex:1;min-width:0}
   .list .it .tx b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .rcard{background:var(--card);border:2px solid transparent;border-radius:14px;padding:12px 14px;margin-bottom:8px;cursor:pointer}
+  .rcard{background:var(--card);border:2px solid transparent;border-radius:12px;padding:8px 12px;margin-bottom:6px;cursor:pointer}
+  .rcard .tag{font-size:11px;padding:1px 7px}
   .rcard.sel{border-color:var(--blue)}
-  .rcard .t{font-size:20px;font-weight:700}
+  .rcard .t{font-size:18px;font-weight:800}
   .rcard .t small{font-size:14px;color:var(--mute);font-weight:400}
   .tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:10px;background:var(--card2);margin:4px 4px 0 0}
   .tag.red{background:#4A1D24;color:#FF9A9A}.tag.green{background:#123D2B;color:#7BE7B0}.tag.amber{background:#45391A;color:#FFD97A}
@@ -168,6 +170,16 @@
   body.nav #toast{top:calc(160px + env(safe-area-inset-top))}
   #toast button{background:var(--card2);border-radius:10px;padding:8px 12px;margin:8px 4px 0}
   #install{display:none}
+  .tlabel{background:var(--card);color:var(--ink);font-weight:800;font-size:13px;padding:4px 8px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:pointer;white-space:nowrap}
+  .tlabel.sel{background:var(--blue);color:#fff;font-size:15px}
+  .tlabel small{font-weight:600;opacity:.85}
+  .pcard h3{margin:2px 0 2px;font-size:22px}
+  .pbtns{display:flex;gap:8px;margin-top:12px}
+  .pbtns button{flex:1;padding:12px;border-radius:24px;font-weight:800;font-size:16px}
+  .pbtns .dir{background:var(--blue);color:#fff}
+  .pbtns .st{background:var(--card2)}
+  .sheethead{display:flex;align-items:flex-start;gap:8px}
+  .sheethead .x{font-size:20px;color:var(--mute);padding:2px 6px}
   .sh{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;font-weight:900;font-size:12px;line-height:1;margin:4px 4px 0 0;height:24px}
   .sh.i{width:26px;color:#fff;background:var(--shield);clip-path:path("M0 3 Q6 0 13 3 Q20 0 26 3 L26 12 Q26 21 13 24 Q0 21 0 12 Z");padding-top:3px}
   .sh.us{width:26px;color:#000;background:#fff;clip-path:path("M2 0 L24 0 Q26 4 25 9 Q24 18 13 24 Q2 18 1 9 Q0 4 2 0 Z")}
@@ -306,6 +318,7 @@ const tileUrl = () => S.sat ? `https://api.tomtom.com/map/1/tile/sat/main/{z}/{x
 const map = new maplibregl.Map({ container:'map', style:{ version:8, glyphs:'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
   sources:{ base:{ type:'raster', tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize:256, attribution:'© OpenStreetMap contributors · © TomTom' } },
   layers:[{ id:'base', type:'raster', source:'base' }] }, center:[-74.45, 40.5], zoom:9, attributionControl:{ compact:true } });
+window.btMap = map;
 map.addControl(new maplibregl.NavigationControl({ showZoom:false, visualizePitch:true }), 'bottom-right');
 const geo = new maplibregl.GeolocateControl({ positionOptions:{ enableHighAccuracy:true }, trackUserLocation:true, showUserHeading:true });
 map.addControl(geo, 'bottom-right');
@@ -341,11 +354,13 @@ map.on('dragstart', () => { if (nav.on) { nav.follow = false; $('recenter').styl
 $('recenter').onclick = () => { nav.follow = true; $('recenter').style.display = 'none'; if (nav.last) navCamera(nav.last, nav.bearing, 600); };
 
 // ---------- bottom sheet ----------
-function sheet(html, min){
-  $('sheetbody').innerHTML = html; $('sheet').classList.toggle('min', !!min);
-  requestAnimationFrame(() => document.documentElement.style.setProperty('--sheetH', Math.min($('sheet').offsetHeight, innerHeight * 0.72) + 'px'));
+function setSheetH(){ document.documentElement.style.setProperty('--sheetH', Math.min($('sheet').offsetHeight, innerHeight * 0.72) + 'px'); }
+function sheetMode(m){ const sh = $('sheet'); sh.classList.toggle('min', m === 'min' || m === true); sh.classList.toggle('mid', m === 'mid'); setTimeout(setSheetH, 270); }
+function sheet(html, mode){
+  $('sheetbody').innerHTML = html; if (mode !== undefined) sheetMode(mode); $('sheetbody').scrollTop = 0;
+  requestAnimationFrame(setSheetH);
 }
-$('grab').onclick = () => { $('sheet').classList.toggle('min'); setTimeout(() => document.documentElement.style.setProperty('--sheetH', $('sheet').offsetHeight + 'px'), 260); };
+$('grab').onclick = () => { const sh = $('sheet'); sheetMode(sh.classList.contains('min') ? 'mid' : sh.classList.contains('mid') ? 'full' : 'min'); };
 const recents = () => { try { return JSON.parse(localStorage.getItem('btnav_recent') || '[]'); } catch(_){ return []; } };
 function addRecent(p){ const r = recents().filter(x => x.label !== p.label); r.unshift({ label:p.label, sub:p.sub || '', lat:p.lat, lon:p.lon }); try { localStorage.setItem('btnav_recent', JSON.stringify(r.slice(0, 8))); } catch(_){} }
 function homeSheet(){
@@ -356,7 +371,7 @@ function homeSheet(){
       : `<div class="muted">Search where you are going. Routes avoid low bridges and roads your truck can't use, and show truck stops, live parking, weather and diesel prices on the way.</div>`}`, true);
   $('hc-truck').onclick = () => $('setbtn').click();
   $('hc-sample').onclick = () => { state.from = { label:'Chicago, IL', lat:41.8781, lon:-87.6298 }; $('from').value = 'Chicago, IL'; $('fromrow').style.display = 'flex';
-    pickDest({ label:'Indianapolis, IN', lat:39.7684, lon:-86.1581 }); };
+    pickDest({ label:'Indianapolis, IN', lat:39.7684, lon:-86.1581 }, true); };
   document.querySelectorAll('[data-rec]').forEach(el => el.onclick = () => pickDest(recents()[+el.dataset.rec]));
 }
 
@@ -388,16 +403,33 @@ $('q').addEventListener('focus', () => { if (!state.me) geo.trigger(); });
 $('qclear').onclick = () => { $('q').value = ''; $('qclear').style.display = 'none'; $('qres').innerHTML = ''; clearTrip(); };
 $('from').addEventListener('input', () => { if (!$('from').value.trim()) state.from = null; });
 
-function pickDest(p){
+let placeMarker = null;
+function pickDest(p, go){
   state.dest = p; $('q').value = p.label; $('qclear').style.display = 'block'; $('qres').innerHTML = ''; $('q').blur();
-  if (!state.from && !state.me) $('fromrow').style.display = 'flex';
-  state.via = []; addRecent(p); planRoute();
+  state.via = []; state.routes = []; addRecent(p);
+  if (map.getSource('route')) { map.getSource('route').setData(line([])); map.getSource('alts').setData({ type:'FeatureCollection', features:[] }); }
+  clearLayerMarkers(); clearTimeLabels(); endMarkers.forEach(m => m.remove()); endMarkers = [];
+  if (go) return directions();
+  if (placeMarker) placeMarker.remove();
+  placeMarker = endMarker(p, '#E5483F');
+  map.flyTo({ center:[p.lon, p.lat], zoom:15, duration:900, offset: innerWidth >= 900 ? [200, 0] : [0, -90] });
+  sheet(`<div class="pcard"><div class="sheethead"><div style="flex:1;min-width:0"><h3>${esc(p.label)}</h3><div class="muted">${esc(p.sub || '')}</div></div><button class="x" id="pclose" aria-label="Close">✕</button></div>
+    <div class="pbtns"><button class="dir" id="pdir">↱ Directions</button><button class="st" id="pgo">▲ Start</button></div></div>`, 'min');
+  $('pclose').onclick = () => $('qclear').click();
+  $('pdir').onclick = () => directions();
+  $('pgo').onclick = async () => { if (await directions()) navStart('gps'); };
 }
+async function directions(){
+  if (placeMarker) { placeMarker.remove(); placeMarker = null; }
+  $('fromrow').style.display = 'flex'; if (!state.from) $('from').placeholder = 'Your location';
+  routeFirst = true; return planRoute();
+}
+let routeFirst = true;
 function clearTrip(){
   state.dest = null; state.routes = []; state.via = []; state.tabCache = {};
   if (map.getSource('route')) { map.getSource('route').setData(line([])); map.getSource('alts').setData({ type:'FeatureCollection', features:[] }); }
-  clearLayerMarkers(); endMarkers.forEach(m => m.remove()); endMarkers = [];
-  $('fromrow').style.display = state.from ? 'flex' : 'none'; homeSheet();
+  clearLayerMarkers(); clearTimeLabels(); endMarkers.forEach(m => m.remove()); endMarkers = []; if (placeMarker) { placeMarker.remove(); placeMarker = null; }
+  state.from = null; $('from').value = ''; $('fromrow').style.display = 'none'; homeSheet();
 }
 
 // ---------- routing (TomTom) ----------
@@ -449,7 +481,7 @@ function parseRoute(rt){
   const via = Object.entries(len).sort((x, y) => y[1] - x[1]).slice(0, 2).map(x => x[0]);
   return { coords, meters:rt.summary.lengthInMeters, secs:rt.summary.travelTimeInSeconds, delay:rt.summary.trafficDelayInSeconds || 0, ins, lanes, limits, roads, via };
 }
-function shield(n){ const m = String(n).toUpperCase().replace(/\s+/g, '-').match(/^(I|US|[A-Z]{2})-?(\d+[A-Z]?)$/);
+function shield(n){ n = String(n).replace(/\s+[NSEW]B?$/i, '').replace(/County (Hwy|Road|Rd|Route)-?\s*/i, 'CR '); const m = String(n).toUpperCase().replace(/\s+/g, '-').match(/^(I|US|[A-Z]{2})-?(\d+[A-Z]?)$/);
   if (!m) return `<span class="sh o">${esc(n)}</span>`; return `<span class="sh ${m[1] === 'I' ? 'i' : m[1] === 'US' ? 'us' : 'o'}" title="${esc(n)}">${m[1] === 'I' || m[1] === 'US' ? esc(m[2]) : esc(m[1] + ' ' + m[2])}</span>`; }
 let endMarkers = [];
 function endMarker(p, color){ const el = document.createElement('div'); el.className = 'end'; el.style.background = color; return new maplibregl.Marker({ element:el }).setLngLat([p.lon, p.lat]).addTo(map); }
@@ -462,9 +494,9 @@ let planSeq = 0;
 async function planRoute(){
   const seq = ++planSeq;
   const a = state.from || await myPosOnce();
-  if (!a) { $('fromrow').style.display = 'flex'; sheet(`<h3>Where are you starting?</h3><div class="muted">Allow location, or type a start address in the "From" box at the top.</div>`); $('from').focus(); return; }
+  if (!a) { $('fromrow').style.display = 'flex'; sheet(`<h3>Where are you starting?</h3><div class="muted">Allow location, or type a start address in the "From" box at the top.</div>`, 'min'); $('from').focus(); return false; }
   const b = state.dest;
-  sheet(`<h3>Finding the safest route…</h3><div class="muted">${esc(truckLabel())}</div>`);
+  sheet(`<h3>Finding the safest route…</h3><div class="muted">${esc(truckLabel())}</div>`, 'min');
   try {
     const routes = await route(a, b, true, 2);
     if (seq !== planSeq) return;
@@ -473,18 +505,34 @@ async function planRoute(){
     endMarkers = [endMarker(a, '#3DDC97'), endMarker(b, '#FF8A3D'), ...state.via.map(v => endMarker(v, '#FFD54A'))];
     drawRoutes(true); routeSheet();
     checkBridges();   // warnings for every route option
-  } catch(e){ if (seq === planSeq) sheet(`<h3>Couldn't find a route</h3><div class="warnbox">${esc(e.message)}</div><div class="muted">Check the start and destination, or change truck settings.</div>`); }
+    return true;
+  } catch(e){ if (seq === planSeq) sheet(`<h3>Couldn't find a route</h3><div class="warnbox">${esc(e.message)}</div><div class="muted">Check the start and destination, or change truck settings.</div>`, 'mid'); return false; }
+}
+let timeLabels = [];
+function clearTimeLabels(){ timeLabels.forEach(m => m.remove()); timeLabels = []; }
+function drawTimeLabels(){
+  clearTimeLabels(); if (nav.on) return;
+  state.routes.forEach((x, i) => {
+    // put each label where that route is furthest from the others, so labels don't stack
+    const others = state.routes.filter((_, k) => k !== i); let best = x.coords[Math.floor(x.coords.length * (i ? .45 : .55))], bd = -1;
+    if (others.length) for (let k = Math.floor(x.coords.length * .2); k < x.coords.length * .8; k += Math.max(1, Math.floor(x.coords.length / 60))) {
+      const c = x.coords[k]; const d = Math.min(...others.map(o => Math.min(...o.coords.filter((_, j) => j % 5 === 0).map(q => (q[0]-c[0])**2 + (q[1]-c[1])**2))));
+      if (d > bd) { bd = d; best = c; } }
+    const el = document.createElement('div'); el.className = 'tlabel' + (i === state.sel ? ' sel' : '');
+    el.innerHTML = `${hm(x.secs)}${x.br && x.br.red ? ' 🔴' : ''}`; el.onclick = e => { e.stopPropagation(); selectRoute(i); };
+    timeLabels.push(new maplibregl.Marker({ element:el, anchor: i === state.sel ? 'bottom' : 'top', offset:[0, i === state.sel ? -4 : 4] }).setLngLat(best).addTo(map));
+  });
 }
 function drawRoutes(fit){
   if (!map.getSource('route')) return;
-  const r = state.routes[state.sel];
+  const r = state.routes[state.sel]; drawTimeLabels();
   map.getSource('route').setData(line(r.coords));
   map.getSource('alts').setData({ type:'FeatureCollection', features: state.routes.map((x, i) => i === state.sel ? null : { type:'Feature', properties:{ i }, geometry:{ type:'LineString', coordinates:x.coords } }).filter(Boolean) });
   if (fit) {
     const all = state.routes.flatMap(x => x.coords), lons = all.map(c => c[0]), lats = all.map(c => c[1]);
-    const wide = innerWidth >= 900;
+    const wide = innerWidth >= 900; map.setPadding({ top:0, bottom:0, left:0, right:0 });
     map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
-      { padding: wide ? { top:100, bottom:60, left:440, right:80 } : { top:150, bottom: innerHeight * 0.5, left:40, right:70 }, duration:900 });
+      { padding: wide ? { top:100, bottom:60, left:440, right:80 } : { top:160, bottom: Math.round(innerHeight * 0.46) + 50, left:40, right:70 }, duration:900 });
   }
 }
 function selectRoute(i){ state.sel = i; state.tabCache = {}; drawRoutes(false); routeSheet(); }
@@ -504,13 +552,15 @@ function routeCard(r, i){
 }
 function routeSheet(){
   const r = state.routes[state.sel]; if (!r) return;
-  sheet(`<div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(state.dest.label)}</h3><span class="muted">${esc(truckLabel())}</span></div>
+  const first = routeFirst; routeFirst = false;
+  sheet(`<div class="sheethead"><div style="flex:1;min-width:0"><h3 style="margin:0 0 2px">${hm(r.secs)} <span class="muted" style="font-size:15px;font-weight:400">(${mi(r.meters)}) · arrive ${clock(r.secs)}</span></h3><div class="muted">to ${esc(state.dest.label)} · ${esc(truckLabel())}</div></div><button class="x" id="rclose" aria-label="Close directions">✕</button></div>
+    <div class="row" style="margin:10px 0"><button class="bigbtn" id="go" style="flex:3">▲ Start</button><button class="btn2" id="demo" style="flex:1">Demo</button></div>
     ${state.via.length ? `<div class="muted" style="margin:4px 0">Stops: ${state.via.map((v, i) => `${esc(v.label)} <button class="link" data-unstop="${i}">✕</button>`).join(' · ')}</div>` : ''}
-    <div style="margin-top:8px">${state.routes.map(routeCard).join('')}</div>
+    <div>${state.routes.map(routeCard).join('')}</div>
     ${r.br && r.br.red ? `<div class="warnbox">⚠️ This route passes under a bridge lower than your truck (${esc(r.br.lowest)}). Pick another route or check the Bridges tab.</div>` : ''}
-    <div class="row"><button class="bigbtn" id="go" style="flex:3">▶ Start</button><button class="btn2" id="demo" style="flex:1">Demo</button></div>
     <div class="tabs">${TABS.map(([k, t]) => `<button class="tab${k === curTab ? ' on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
-    <div id="tabbody"></div>`, false);
+    <div id="tabbody"></div>`, first ? 'mid' : undefined);
+  $('rclose').onclick = () => { $('qclear').click(); };
   document.querySelectorAll('[data-r]').forEach(el => el.onclick = () => selectRoute(+el.dataset.r));
   document.querySelectorAll('[data-tab]').forEach(el => el.onclick = () => { curTab = el.dataset.tab; document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === el)); showTab(); });
   document.querySelectorAll('[data-unstop]').forEach(el => el.onclick = () => { state.via.splice(+el.dataset.unstop, 1); planRoute(); });
@@ -605,7 +655,7 @@ async function checkBridges(){
     const low = items.filter(x => x.sure).sort((a, b) => a.clr - b.clr)[0];
     r.br = { n:items.length, red:red.length, orange:orange.length, items, lowest: low ? ftin(low.clr) : '' };
   });
-  if ($('tabbody')) routeSheet();
+  if ($('tabbody')) { routeSheet(); drawTimeLabels(); }
 }
 function showBridgeTab(){
   const r = state.routes[state.sel]; const body = $('tabbody');
@@ -770,7 +820,7 @@ async function navStart(src){
   if (r.br && r.br.red && !confirm(`This route passes under a bridge lower than your truck (${r.br.lowest}). Start anyway?`)) return;
   speak('Starting navigation.');
   Object.assign(nav, { on:true, src, follow:true, demoKm:0, lastFix:null, last:null });
-  navLoad(r); clearLayerMarkers(); document.body.classList.add('nav'); $('recenter').style.display = 'none';
+  navLoad(r); clearLayerMarkers(); clearTimeLabels(); document.body.classList.add('nav'); $('recenter').style.display = 'none';
   try { if (navigator.wakeLock) nav.wake = await navigator.wakeLock.request('screen'); } catch(_){}
   const first = nav.ins.find(i => !/^DEPART/.test(i.man)) || nav.ins[0];
   const intro = `Starting route to ${state.dest.label}. ${hm(r.secs)}. ` + (first ? 'Then ' + lc(first.msg) + '.' : '');
@@ -837,7 +887,7 @@ function navExit(){
   if (nav.marker) { nav.marker.remove(); nav.marker = null; }
   document.body.classList.remove('nav'); $('recenter').style.display = 'none';
   map.easeTo({ pitch:0, bearing:0, duration:600 });
-  if (state.routes.length) { drawRoutes(true); routeSheet(); } else homeSheet();
+  if (state.routes.length) { routeFirst = true; drawRoutes(true); routeSheet(); } else homeSheet();
 }
 $('navexit').onclick = navExit;
 
