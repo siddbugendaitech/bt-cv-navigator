@@ -853,10 +853,30 @@ const PADD = {}; [['R1X','CT ME MA NH RI VT'],['R1Y','DE DC MD NJ NY PA'],['R1Z'
 const PADD_NAME = { R1X:'New England', R1Y:'Central Atlantic', R1Z:'Lower Atlantic', R20:'Midwest', R30:'Gulf Coast', R40:'Rocky Mountain', R5XCA:'West Coast', SCA:'California' };
 const ST = { Alabama:'AL', Arizona:'AZ', Arkansas:'AR', California:'CA', Colorado:'CO', Connecticut:'CT', Delaware:'DE', Florida:'FL', Georgia:'GA', Idaho:'ID', Illinois:'IL', Indiana:'IN', Iowa:'IA', Kansas:'KS', Kentucky:'KY', Louisiana:'LA', Maine:'ME', Maryland:'MD', Massachusetts:'MA', Michigan:'MI', Minnesota:'MN', Mississippi:'MS', Missouri:'MO', Montana:'MT', Nebraska:'NE', Nevada:'NV', 'New Hampshire':'NH', 'New Jersey':'NJ', 'New Mexico':'NM', 'New York':'NY', 'North Carolina':'NC', 'North Dakota':'ND', Ohio:'OH', Oklahoma:'OK', Oregon:'OR', Pennsylvania:'PA', 'Rhode Island':'RI', 'South Carolina':'SC', 'South Dakota':'SD', Tennessee:'TN', Texas:'TX', Utah:'UT', Vermont:'VT', Virginia:'VA', Washington:'WA', 'West Virginia':'WV', Wisconsin:'WI', Wyoming:'WY' };
 const stCode = s => !s ? '' : s.length === 2 ? s.toUpperCase() : (ST[s] || '');
+// Fuel tab: real fuel stations along the route (TomTom), truck-friendly ones first; regional diesel prices on top when available
+const TRUCK_FUEL = /pilot|flying j|love'?s|\bta\b|travelcenters|petro|sapp bros|ambest|road ranger|kwik trip|bosselman|roady'?s|town pump|maverik|truck ?stop|travel (center|plaza)|i-?\d+ ?(fuel|plaza)/i;
 async function loadFuel(){
+  const r = state.routes[state.sel], step = Math.max(1, Math.ceil(r.coords.length / 900)), cum = cumKm(r.coords);
+  const body = JSON.stringify({ route:{ points:r.coords.filter((_, i) => i % step === 0).map(c => ({ lat:c[1], lon:c[0] })) } });
+  const [stations, prices] = await Promise.all([
+    fetch(`https://api.tomtom.com/search/2/searchAlongRoute/${encodeURIComponent('fuel station')}.json?key=${TT}&maxDetourTime=600&limit=20&categorySet=7311`, { method:'POST', headers:{ 'Content-Type':'application/json' }, body })
+      .then(x => x.ok ? x.json() : { results:[] }).then(j => j.results || []).catch(() => []),
+    fuelPrices().catch(() => ({ html:'' }))
+  ]);
+  const items = stations.map(x => { const name = (x.poi && x.poi.name) || 'Fuel station';
+    return { name, addr:(x.address && x.address.freeformAddress) || '', lat:x.position.lat, lon:x.position.lon, det:x.detourTime,
+      truck: TRUCK_FUEL.test(name), km: projectOn(r.coords, cum, [x.position.lon, x.position.lat]).km }; })
+    .sort((a, b) => (b.truck - a.truck) || (a.km - b.km));
+  const truckN = items.filter(x => x.truck).length;
+  const list = items.length ? `<div class="muted" style="margin:6px 0">${truckN ? `${truckN} truck-friendly station${truckN > 1 ? 's' : ''} (diesel lanes, room for a rig) listed first.` : 'No big truck-stop brands on this route; check that a station has diesel and room for your truck.'}</div>
+    <div class="list">${items.map(x => `<div class="it" role="button" tabindex="0" onclick="flyTo(${x.lon},${x.lat})"><div class="ic">${x.truck ? '🚛' : '⛽'}</div><div class="tx"><b>${esc(x.name)}</b><span class="muted">mile ${(x.km / 1.609).toFixed(0)}${x.det != null ? ' · +' + Math.round(x.det / 60) + ' min detour' : ''}${x.truck ? ' · truck stop' : ''}</span><br>${stopBtn({ ...x })}</div></div>`).join('')}</div>`
+    : '<div class="muted">No fuel stations found within a 10-minute detour.</div>';
+  return { html: (prices.html || '') + list,
+    after: () => items.forEach(x => pinM(x.lon, x.lat, x.truck ? '🚛' : '⛽', x.truck ? '#0F8A4C' : '#5B6270', `<b>${x.truck ? '🚛' : '⛽'} ${esc(x.name)}</b><br>${esc(x.addr)}${x.truck ? '<br>Truck stop' : '<br>Check diesel and truck access'}<br>${stopBtn(x)}`)) };
+}
+async function fuelPrices(){
   const j = await fetch('/api/fuel').then(r => r.json()).catch(() => ({}));
-  if (j.error === 'not_configured') return { html:'<div class="muted">Diesel prices switch on once the free EIA key is added to the server.</div>' };
-  if (!j.regions) throw new Error('Could not load diesel prices');
+  if (j.error === 'not_configured' || !j.regions) return { html:'' };
   const r = state.routes[state.sel], cum = cumKm(r.coords), total = cum[cum.length - 1], n = Math.min(12, Math.max(2, Math.ceil(total / 80)));
   const pts = await Promise.all(Array.from({ length:n + 1 }, async (_, i) => { const km = total * i / n, p = pointAt(r.coords, cum, km);
     try { const x = await (await fetch(`https://api.tomtom.com/search/2/reverseGeocode/${p[1].toFixed(5)},${p[0].toFixed(5)}.json?key=${TT}`)).json(); const a = x.addresses && x.addresses[0] && x.addresses[0].address; return { km, st:stCode(a && (a.countrySubdivision || a.countrySubdivisionName)) }; } catch(_){ return { km, st:'' }; } }));
@@ -866,7 +886,7 @@ async function loadFuel(){
   const gal = r.meters / 1609.344 / 6.5;
   return { html: segs.length ? `<div class="okbox">💲 Cheapest diesel on this route: <b>${PADD_NAME[best.reg]}</b> (${best.sts.join(', ')}) about <b>$${price(best.reg).toFixed(3)}/gal</b>. Fill up there.</div>
     <div class="list">${segs.map(s => `<div class="it" role="button" tabindex="0"><div class="ic">⛽</div><div class="tx"><b>${s.sts.join(', ')}</b><span class="muted">${PADD_NAME[s.reg]} · from mile ${(s.km / 1.609).toFixed(0)}</span></div><b>$${price(s.reg).toFixed(3)}</b></div>`).join('')}</div>
-    <div class="muted" style="margin-top:8px">About ${gal.toFixed(0)} gal for this trip at 6.5 mpg. Weekly regional average from the US EIA; exact pump prices vary by station.</div>` : '<div class="muted">Could not tell which states this route passes through.</div>' };
+    <div class="muted" style="margin-top:8px">About ${gal.toFixed(0)} gal for this trip at 6.5 mpg. Weekly regional average from the US EIA; exact pump prices vary by station.</div>` : '' };
 }
 
 // ---------- weather alerts (National Weather Service) ----------
