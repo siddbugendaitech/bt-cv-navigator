@@ -267,6 +267,10 @@
     <div class="grid2"><div><label class="f">Usual stop (min)</label><input id="s-hb-len" type="number"></div><div><label class="f">Sleep at</label><select id="s-hb-sleep"><option>Truck stops</option><option>Rest areas</option><option>Customer / shipper lots</option><option>No preference</option></select></div></div>
     <label class="f">Meal times</label><input id="s-hb-meals">
   </div>
+  <div class="sec"><h4>Diesel price estimates</h4>
+    <label class="f">EIA key (free from eia.gov/opendata, saved on this device only)</label><input id="s-eia" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your EIA key">
+    <div class="muted" style="margin-top:6px">Shows the weekly regional diesel average where no driver has reported a price yet.</div>
+  </div>
   <div class="sec"><h4>Sound</h4>
     <div class="seg" id="soundSeg"><button data-s="all">🔊 All</button><button data-s="alerts">🔔 Alerts only</button><button data-s="mute">🔇 Mute</button></div>
   </div>
@@ -292,11 +296,11 @@ function toast(msg, col, ms){ const t = $('toast'); t.innerHTML = msg; t.style.b
 
 // ---------- settings (saved on this device) ----------
 const DEF = { mode:'truck', hft:13, hin:6, wt:80000, len:72, wid:8.5, haz:false, toll:false, hwy:false, hosh:11, hosm:0,
-  hbHours:10, hbEvery:3, hbLen:15, hbSleep:'Truck stops', hbMeals:'8 AM, 1 PM, 7 PM', sound:'all', sat:false, traffic:true };
+  hbHours:10, hbEvery:3, hbLen:15, hbSleep:'Truck stops', hbMeals:'8 AM, 1 PM, 7 PM', eiaKey:'', sound:'all', sat:false, traffic:true };
 let S = { ...DEF };
 try { S = { ...DEF, ...JSON.parse(localStorage.getItem('btnav_settings') || '{}') }; } catch(_){}
 const saveS = () => { try { localStorage.setItem('btnav_settings', JSON.stringify(S)); } catch(_){} };
-const FIELDS = { hft:'s-hft', hin:'s-hin', wt:'s-wt', len:'s-len', wid:'s-wid', hosh:'s-hosh', hosm:'s-hosm', hbHours:'s-hb-hours', hbEvery:'s-hb-every', hbLen:'s-hb-len', hbMeals:'s-hb-meals', hbSleep:'s-hb-sleep' };
+const FIELDS = { eiaKey:'s-eia', hft:'s-hft', hin:'s-hin', wt:'s-wt', len:'s-len', wid:'s-wid', hosh:'s-hosh', hosm:'s-hosm', hbHours:'s-hb-hours', hbEvery:'s-hb-every', hbLen:'s-hb-len', hbMeals:'s-hb-meals', hbSleep:'s-hb-sleep' };
 function fillSettings(){
   Object.entries(FIELDS).forEach(([k, id]) => $(id).value = S[k]);
   $('s-haz').checked = S.haz; $('s-toll').checked = S.toll; $('s-hwy').checked = S.hwy;
@@ -858,24 +862,68 @@ const TRUCK_FUEL = /pilot|flying j|love'?s|\bta\b|travelcenters|petro|sapp bros|
 async function loadFuel(){
   const r = state.routes[state.sel], step = Math.max(1, Math.ceil(r.coords.length / 900)), cum = cumKm(r.coords);
   const body = JSON.stringify({ route:{ points:r.coords.filter((_, i) => i % step === 0).map(c => ({ lat:c[1], lon:c[0] })) } });
-  const [stations, prices] = await Promise.all([
+  const lons = r.coords.map(c => c[0]), lats = r.coords.map(c => c[1]);
+  const [stations, prices, reported] = await Promise.all([
     fetch(`https://api.tomtom.com/search/2/searchAlongRoute/${encodeURIComponent('fuel station')}.json?key=${TT}&maxDetourTime=600&limit=20&categorySet=7311`, { method:'POST', headers:{ 'Content-Type':'application/json' }, body })
       .then(x => x.ok ? x.json() : { results:[] }).then(j => j.results || []).catch(() => []),
-    fuelPrices().catch(() => ({ html:'' }))
+    fuelPrices().catch(() => ({ html:'' })),
+    cloud.sb ? cloud.sb.from('recent_fuel_prices').select('*').gte('lat', Math.min(...lats) - .05).lte('lat', Math.max(...lats) + .05)
+      .gte('lon', Math.min(...lons) - .05).lte('lon', Math.max(...lons) + .05).then(x => x.data || []).catch(() => []) : []
   ]);
+  const priceFor = (lat, lon) => { let best = null, bd = .25;   // a driver report within 250 m belongs to this station
+    reported.forEach(p => { const d = Math.hypot((p.lon - lon) * 111.32 * Math.cos(lat * Math.PI / 180), (p.lat - lat) * 110.57); if (d < bd) { bd = d; best = p; } }); return best; };
   const items = stations.map(x => { const name = (x.poi && x.poi.name) || 'Fuel station';
     return { name, addr:(x.address && x.address.freeformAddress) || '', lat:x.position.lat, lon:x.position.lon, det:x.detourTime,
       truck: TRUCK_FUEL.test(name), km: projectOn(r.coords, cum, [x.position.lon, x.position.lat]).km }; })
     .sort((a, b) => (b.truck - a.truck) || (a.km - b.km));
+  items.forEach(x => { x.rep = priceFor(x.lat, x.lon); x.est = !x.rep && prices.est ? prices.est(x.km) : null; });
+  fuelCands.length = 0; items.forEach(x => fuelCands.push(x));
+  const cheapest = items.filter(x => x.rep).sort((a, b) => a.rep.price - b.rep.price)[0];
   const truckN = items.filter(x => x.truck).length;
   const list = items.length ? `<div class="muted" style="margin:6px 0">${truckN ? `${truckN} truck-friendly station${truckN > 1 ? 's' : ''} (diesel lanes, room for a rig) listed first.` : 'No big truck-stop brands on this route; check that a station has diesel and room for your truck.'}</div>
-    <div class="list">${items.map(x => `<div class="it" role="button" tabindex="0" onclick="flyTo(${x.lon},${x.lat})"><div class="ic">${x.truck ? '🚛' : '⛽'}</div><div class="tx"><b>${esc(x.name)}</b><span class="muted">mile ${(x.km / 1.609).toFixed(0)}${x.det != null ? ' · +' + Math.round(x.det / 60) + ' min detour' : ''}${x.truck ? ' · truck stop' : ''}</span><br>${stopBtn({ ...x })}</div></div>`).join('')}</div>`
+    <div class="list">${items.map(x => `<div class="it" role="button" tabindex="0" onclick="flyTo(${x.lon},${x.lat})"><div class="ic">${x.truck ? '🚛' : '⛽'}</div><div class="tx"><b>${esc(x.name)}</b><span class="muted">mile ${(x.km / 1.609).toFixed(0)}${x.det != null ? ' · +' + Math.round(x.det / 60) + ' min detour' : ''}${x.truck ? ' · truck stop' : ''}</span>
+      ${priceLine(x, x === cheapest)}<br>${stopBtn({ ...x })} <button class="addstop" onclick="event.stopPropagation();priceForm(${fuelCands.indexOf(x)}, this)">💲 Update price</button></div></div>`).join('')}</div>`
     : '<div class="muted">No fuel stations found within a 10-minute detour.</div>';
   return { html: (prices.html || '') + list,
-    after: () => items.forEach(x => pinM(x.lon, x.lat, x.truck ? '🚛' : '⛽', x.truck ? '#0F8A4C' : '#5B6270', `<b>${x.truck ? '🚛' : '⛽'} ${esc(x.name)}</b><br>${esc(x.addr)}${x.truck ? '<br>Truck stop' : '<br>Check diesel and truck access'}<br>${stopBtn(x)}`)) };
+    after: () => items.forEach(x => pinM(x.lon, x.lat, x.truck ? '🚛' : '⛽', x.truck ? '#0F8A4C' : '#5B6270', `<b>${x.truck ? '🚛' : '⛽'} ${esc(x.name)}</b><br>${esc(x.addr)}${x.truck ? '<br>Truck stop' : '<br>Check diesel and truck access'}${priceLine(x)}<br>${stopBtn(x)}`)) };
+}
+// ---------- driver-reported diesel prices ----------
+const fuelCands = [];
+const ago = t => { const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+function priceLine(x, cheapest){
+  if (x.rep) { const old = Date.now() - Date.parse(x.rep.created_at) > 24 * 3600e3;
+    return `<div style="margin-top:3px;${old ? 'opacity:.6' : ''}"><b style="color:var(--green2);font-size:16px">Diesel $${(+x.rep.price).toFixed(3)}</b>${cheapest ? ' <span class="tag green">cheapest reported</span>' : ''}<span class="muted"> · ${ago(x.rep.created_at)} · by ${esc(x.rep.reporter_handle || 'a driver')}${x.rep.confirmations > 1 ? ' · confirmed by ' + x.rep.confirmations : ''}</span></div>`; }
+  if (x.est) return `<div class="muted" style="margin-top:3px">≈ $${x.est.toFixed(3)} regional estimate · no driver report yet</div>`;
+  return '<div class="muted" style="margin-top:3px">No price yet. At the pump? Update it.</div>';
+}
+window.priceForm = (i, btn) => {
+  const x = fuelCands[i]; if (!x) return;
+  if (!cloud.user) return toast('Sign in to share fuel prices.<div><button onclick="openAccount()">Sign in</button></div>', 'var(--orange)', 7000);
+  const box = document.createElement('div'); box.className = 'row'; box.style.marginTop = '6px';
+  box.innerHTML = `<input type="number" inputmode="decimal" step="0.001" min="1.5" max="9" placeholder="Diesel $/gal, e.g. 3.899" aria-label="Diesel price per gallon"><button class="btn2">Save</button>`;
+  btn.replaceWith(box); const inp = box.querySelector('input'); inp.focus(); inp.onclick = e => e.stopPropagation();
+  box.querySelector('button').onclick = async e => { e.stopPropagation();
+    const v = parseFloat(inp.value); if (!(v >= 1.5 && v <= 9)) return toast('Enter the diesel price per gallon, for example 3.899', 'var(--red)');
+    const me = await hereNow(); if (!me) return toast('Turn on location: prices must come from drivers at the station.', 'var(--red)');
+    const { error } = await cloud.sb.rpc('report_fuel_price', { p_name:x.name, p_lat:x.lat, p_lon:x.lon, p_price:v, p_my_lat:me.lat, p_my_lon:me.lon });
+    if (error) return toast(/function|schema cache/i.test(error.message) ? 'Fuel prices need a one-time database update (supabase/fuel_prices.sql).' : esc(error.message), 'var(--red)', 7000);
+    toast(`💲 Diesel $${v.toFixed(3)} shared for ${esc(x.name)}. +3 points`, 'var(--green2)'); delete state.tabCache.fuel; showTab(); loadProfile(); };
+};
+// Diesel prices: EIA blocks cloud servers, so ask EIA straight from the browser (cached 6 h on this device); the server route is the backup.
+async function eiaFromBrowser(){
+  try { const c = JSON.parse(localStorage.getItem('btnav_eia') || 'null'); if (c && Date.now() - c.t < 6 * 3600e3) return c.j; } catch(_){}
+  const EIA = (S.eiaKey || '').trim(); if (!EIA) return { error:'no_device_key' };
+  const qs = new URLSearchParams({ api_key:EIA, frequency:'weekly', 'data[0]':'value', 'facets[product][]':'EPD2D', 'sort[0][column]':'period', 'sort[0][direction]':'desc', length:'120' });
+  const r = await fetch('https://api.eia.gov/v2/petroleum/pri/gnd/data/?' + qs);
+  const j0 = await r.json(); if (!r.ok || !j0.response) throw new Error((j0.error && (j0.error.message || j0.error)) || 'EIA HTTP ' + r.status);
+  const regions = {}; (j0.response.data || []).forEach(d => { if (!regions[d.duoarea] && d.value != null) regions[d.duoarea] = { price:+d.value, period:d.period, name:d['area-name'] || d.duoarea }; });
+  const j = { regions }; try { localStorage.setItem('btnav_eia', JSON.stringify({ t:Date.now(), j })); } catch(_){}
+  return j;
 }
 async function fuelPrices(){
-  const j = await fetch('/api/fuel').then(r => r.json()).catch(e => ({ error:'Could not reach the price service (' + e.message + ')' }));
+  let j = await eiaFromBrowser().catch(() => null);
+  if (!j || !j.regions) { if (j && j.error === 'no_device_key') return { html:'<div class="muted" style="margin-bottom:6px">💲 Regional diesel estimates: add your free EIA key in ⚙️ Settings (saved on this device only).</div>', regions:null };
+    const srv = await fetch('/api/fuel').then(r => r.json()).catch(e => ({ error:'Could not reach the price service (' + e.message + ')' })); if (srv.regions || !j) j = srv; }
   if (j.error === 'not_configured') return { html:'<div class="muted" style="margin-bottom:6px">💲 Diesel prices are off: the server has no EIA key yet (add EIA_API_KEY in Vercel, then redeploy).</div>' };
   if (!j.regions) return { html:`<div class="muted" style="margin-bottom:6px">💲 Diesel prices unavailable: ${esc(j.error || 'no data')}</div>` };
   const r = state.routes[state.sel], cum = cumKm(r.coords), total = cum[cum.length - 1], n = Math.min(12, Math.max(2, Math.ceil(total / 80)));
@@ -887,7 +935,8 @@ async function fuelPrices(){
   const gal = r.meters / 1609.344 / 6.5;
   return { html: segs.length ? `<div class="okbox">💲 Cheapest diesel on this route: <b>${PADD_NAME[best.reg]}</b> (${best.sts.join(', ')}) about <b>$${price(best.reg).toFixed(3)}/gal</b>. Fill up there.</div>
     <div class="list">${segs.map(s => `<div class="it" role="button" tabindex="0"><div class="ic">⛽</div><div class="tx"><b>${s.sts.join(', ')}</b><span class="muted">${PADD_NAME[s.reg]} · from mile ${(s.km / 1.609).toFixed(0)}</span></div><b>$${price(s.reg).toFixed(3)}</b></div>`).join('')}</div>
-    <div class="muted" style="margin-top:8px">About ${gal.toFixed(0)} gal for this trip at 6.5 mpg. Weekly regional average from the US EIA; exact pump prices vary by station.</div>` : '' };
+    <div class="muted" style="margin-top:8px">About ${gal.toFixed(0)} gal for this trip at 6.5 mpg. Weekly regional average from the US EIA; exact pump prices vary by station.</div>` : '',
+    est: km => { const sg = segs.filter(x => x.km <= km + 1).pop() || segs[0]; return sg ? price(sg.reg) : null; } };
 }
 
 // ---------- weather alerts (National Weather Service) ----------
