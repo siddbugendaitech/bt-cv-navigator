@@ -319,6 +319,10 @@ const map = new maplibregl.Map({ container:'map', style:{ version:8, glyphs:'htt
   sources:{ base:{ type:'raster', tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize:256, attribution:'© OpenStreetMap contributors · © TomTom' } },
   layers:[{ id:'base', type:'raster', source:'base' }] }, center:[-74.45, 40.5], zoom:9, attributionControl:{ compact:true } });
 window.btMap = map;
+// Compass: only show it when the map is turned or tilted (like Google Maps); facing north it would do nothing
+function compassVis(){ const g = document.querySelector('.maplibregl-ctrl-compass'); if (!g) return;
+  const show = Math.abs(map.getBearing()) > 1 || map.getPitch() > 1; g.parentElement.style.display = show ? '' : 'none'; }
+map.on('rotate', compassVis); map.on('pitch', compassVis); map.on('load', compassVis);
 map.addControl(new maplibregl.NavigationControl({ showZoom:false, visualizePitch:true }), 'bottom-right');
 const geo = new maplibregl.GeolocateControl({ positionOptions:{ enableHighAccuracy:true }, trackUserLocation:true, showUserHeading:true });
 map.addControl(geo, 'bottom-right');
