@@ -175,6 +175,8 @@
   .bwarn.orange{background:#F2B300;color:#1A1A1A}
   .bwarn.red{background:#E5483F;color:#fff;font-size:15px;padding:4px 10px}
   .bwarn.maybe{border-style:dashed}
+  .bwarn.mini{width:12px;height:12px;padding:0;border-radius:50%;border-width:2px;font-size:0}
+  .bwarn.red.mini{width:14px;height:14px;padding:0}
   .tlabel{background:var(--card);color:var(--ink);font-weight:800;font-size:13px;padding:4px 8px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:pointer;white-space:nowrap}
   .tlabel.sel{background:var(--blue);color:#fff;font-size:15px}
   .tlabel small{font-weight:600;opacity:.85}
@@ -624,7 +626,7 @@ function routeSheet(){
 }
 async function showTab(){
   const k = curTab, body = $('tabbody'); if (!body) return;
-  clearLayerMarkers();
+  clearLayerMarkers(); drawBridgeWarnings();
   if (k === 'bridges') { showBridgeTab(); return; }
   body.innerHTML = '<div class="muted">Loading…</div>';
   try {
@@ -745,8 +747,8 @@ function drawBridgeWarnings(){
   clearBridgeWarnings(); if (nav.on) return;
   const r = state.routes[state.sel]; if (!r || !r.br) return;
   r.br.items.filter(x => (x.sure && x.level !== 'green') || x.maybe).forEach(x => {
-    const el = document.createElement('div'); el.className = 'bwarn ' + x.level + (x.maybe ? ' maybe' : '');
-    el.innerHTML = `🌉 ${ftin(x.clr)}${x.maybe ? ' ?' : ''}`; el.title = x.level === 'red' ? 'Too low for your truck' : 'Less than 1 ft to spare';
+    const el = document.createElement('div'); el.className = 'bwarn ' + x.level + (x.maybe ? ' maybe' : '') + (curTab !== 'bridges' ? ' mini' : '');
+    el.innerHTML = curTab !== 'bridges' ? '' : `🌉 ${ftin(x.clr)}${x.maybe ? ' ?' : ''}`; el.title = x.level === 'red' ? 'Too low for your truck' : 'Less than 1 ft to spare';
     bridgeWarn.push(new maplibregl.Marker({ element:el, anchor:'bottom' }).setLngLat([x.lon, x.lat]).setPopup(new maplibregl.Popup({ offset:24 }).setHTML(
       `<b>🌉 Clearance ${ftin(x.clr)}</b><br>${x.level === 'red' ? (x.maybe ? '<b style="color:#FF5A5A">Possibly too low for your truck</b><br><i>Next to your route; we could not confirm you pass under it. Check the signs.</i>' : '<b style="color:#FF5A5A">Too low for your truck</b>') : '<b style="color:#FFC53D">Your truck fits, with less than 1 ft to spare. Go slow.</b>'}<br>Bridge carries: ${esc(x.p.on || '—')}<br>Goes over: ${esc(x.p.over || '—')}`)).addTo(map));
   });
