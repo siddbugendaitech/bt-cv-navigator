@@ -162,7 +162,7 @@
   #roadpill{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(100px + env(safe-area-inset-bottom));z-index:31;background:rgba(14,22,40,.9);padding:6px 14px;border-radius:16px;font-weight:700;font-size:14px}
   body.nav #roadpill:not(:empty){display:block}
   body.nav #reportfab{bottom:calc(96px + env(safe-area-inset-bottom));left:auto;right:12px}
-  body.nav #recenter{bottom:calc(170px + env(safe-area-inset-bottom))}
+  body.nav #recenter{right:auto;left:50%;transform:translateX(-50%);bottom:calc(150px + env(safe-area-inset-bottom));background:var(--blue);color:#fff;font-size:17px;padding:14px 22px;border-radius:28px;z-index:32;white-space:nowrap}
   #soundbtn{width:44px;height:44px;border-radius:50%;background:var(--card);font-size:20px}
   @media (min-width:900px){#navtop{right:auto;width:420px}}
 
@@ -350,8 +350,33 @@ map.on('load', async () => {
 });
 $('satbtn').onclick = () => { if (!TT) return; S.sat = !S.sat; saveS(); setBase(); toast(S.sat ? '🛰️ Satellite view' : '🗺️ Map view', 'var(--blue)', 1500); };
 $('trafbtn').onclick = () => { S.traffic = !S.traffic; saveS(); if (map.getLayer('flow')) map.setLayoutProperty('flow', 'visibility', S.traffic ? 'visible' : 'none'); $('trafbtn').style.opacity = S.traffic ? 1 : .55; toast(S.traffic ? '🚦 Live traffic on' : 'Traffic off', 'var(--blue)', 1500); };
-map.on('dragstart', () => { if (nav.on) { nav.follow = false; $('recenter').style.display = 'block'; } });
-$('recenter').onclick = () => { nav.follow = true; $('recenter').style.display = 'none'; if (nav.last) navCamera(nav.last, nav.bearing, 600); };
+// While driving: any touch on the map (drag, pinch-zoom, rotate, tilt) pauses following.
+// After 5 seconds with no touch the map goes back to your truck by itself, or tap "Back to me".
+const FOLLOW_BACK_S = 5;
+function stopFollow(){
+  if (!nav.on) return;
+  nav.follow = false; map.stop(); $('recenter').style.display = 'block'; armFollowBack();
+}
+function armFollowBack(){
+  clearInterval(nav.backT); if (!nav.on || nav.follow) return;
+  let left = FOLLOW_BACK_S; $('recenter').textContent = `◎ Back to me (${left})`;
+  nav.backT = setInterval(() => {
+    if (nav.touching) { left = FOLLOW_BACK_S; $('recenter').textContent = `◎ Back to me (${left})`; return; }   // still touching: keep waiting
+    left -= 1; if (left <= 0) return resumeFollow();
+    $('recenter').textContent = `◎ Back to me (${left})`;
+  }, 1000);
+}
+function resumeFollow(){
+  clearInterval(nav.backT); nav.follow = true; $('recenter').style.display = 'none';
+  if (nav.last) navCamera(nav.last, nav.bearing, 700);
+}
+['dragstart','zoomstart','rotatestart','pitchstart'].forEach(ev => map.on(ev, e => { if (e.originalEvent) stopFollow(); }));
+['dragend','zoomend','rotateend','pitchend'].forEach(ev => map.on(ev, e => { if (e.originalEvent && nav.on && !nav.follow) armFollowBack(); }));
+const mapEl = map.getCanvasContainer();
+mapEl.addEventListener('touchstart', () => { nav.touching = true; }, { passive:true });
+mapEl.addEventListener('touchend', () => { nav.touching = false; if (nav.on && !nav.follow) armFollowBack(); }, { passive:true });
+mapEl.addEventListener('wheel', () => { if (nav.on) stopFollow(); }, { passive:true });
+$('recenter').onclick = resumeFollow;
 
 // ---------- bottom sheet ----------
 function setSheetH(){ document.documentElement.style.setProperty('--sheetH', Math.min($('sheet').offsetHeight, innerHeight * 0.72) + 'px'); }
@@ -939,7 +964,7 @@ function navExit(){
   clearInterval(nav.timer); try { speechSynthesis.cancel(); } catch(_){}
   if (nav.wake) { nav.wake.release().catch(() => {}); nav.wake = null; }
   if (nav.marker) { nav.marker.remove(); nav.marker = null; }
-  document.body.classList.remove('nav'); $('recenter').style.display = 'none';
+  clearInterval(nav.backT); document.body.classList.remove('nav'); $('recenter').style.display = 'none';
   map.easeTo({ pitch:0, bearing:0, duration:600 });
   if (state.routes.length) { routeFirst = true; drawRoutes(true); routeSheet(); } else homeSheet();
 }
