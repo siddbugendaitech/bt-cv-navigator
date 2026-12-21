@@ -601,9 +601,10 @@ let curTab = 'bridges';
 const TABS = [['bridges','🌉 Bridges'],['scales','⚖️ Scales'],['stops','⛽ Truck stops'],['parking','🅿️ Parking'],['breaks','😴 Breaks'],['fuel','💲 Fuel'],['weather','🌦️ Weather']];
 function routeCard(r, i){
   const br = r.br;
-  const brTag = !br ? '<span class="tag">checking bridges…</span>' : br.red ? `<span class="tag red">⛔ Not safe: ${br.red} bridge${br.red > 1 ? 's' : ''} too low</span>`
+  const brTag = (!br ? '<span class="tag brprog">checking bridges…</span>' : br.red ? `<span class="tag red">⛔ Not safe: ${br.red} bridge${br.red > 1 ? 's' : ''} too low</span>`
     : br.maybe ? `<span class="tag red">⚠️ ${br.maybe} possible low bridge${br.maybe > 1 ? 's' : ''} (${esc(br.maybeLowest)}), check</span>`
-    : br.orange ? `<span class="tag amber">🌉 fits · ${br.orange} tight bridge${br.orange > 1 ? 's' : ''} (lowest ${esc(br.lowest)})</span>` : `<span class="tag green">✅ No low bridges</span>`;
+    : br.orange ? `<span class="tag amber">🌉 fits · ${br.orange} tight bridge${br.orange > 1 ? 's' : ''} (lowest ${esc(br.lowest)})</span>` : `<span class="tag green">✅ No low bridges</span>`)
+    + (br && br.unchecked ? `<span class="tag amber">⚠️ ${br.unchecked} stretch${br.unchecked > 1 ? 'es' : ''} not checked (bridge data did not load)</span>` : '');
   const fastest = state.routes.every(x => x.secs >= r.secs);
   const detourTag = r.safeDetour ? '<span class="tag green">🛡️ Avoids low bridge</span>' : '';
   return `<div class="rcard${i === state.sel ? ' sel' : ''}" data-r="${i}">
@@ -670,13 +671,14 @@ async function queryBox(b){
     const j = await r.json(); return (j.features || []).filter(f => f.geometry).map(f => ({ lon:f.geometry.x, lat:f.geometry.y, p:normBridge(f.attributes || {}) }));
   }
 }
-function routeBoxes(coords, maxKm, maxBoxes){
+function routeBoxes(coords, maxKm, maxBoxes, pad){
+  pad = pad == null ? .02 : pad;
   const boxes = []; let start = 0, dist = 0;
   const km = (a, b) => Math.hypot((b[0]-a[0]) * 111 * Math.cos(a[1]*Math.PI/180), (b[1]-a[1]) * 111);
   for (let i = 1; i < coords.length; i++){ dist += km(coords[i-1], coords[i]);
     if (dist >= maxKm || i === coords.length - 1){ const seg = coords.slice(start, i + 1), lons = seg.map(c => c[0]), lats = seg.map(c => c[1]);
-      boxes.push([Math.min(...lons)-.02, Math.min(...lats)-.02, Math.max(...lons)+.02, Math.max(...lats)+.02]); start = i; dist = 0; } }
-  return boxes.slice(0, maxBoxes);
+      boxes.push([Math.min(...lons)-pad, Math.min(...lats)-pad, Math.max(...lons)+pad, Math.max(...lats)+pad]); start = i; dist = 0; } }
+  return maxBoxes ? boxes.slice(0, maxBoxes) : boxes;
 }
 function projectOn(coords, cum, p){
   const lat0 = p[1] * Math.PI / 180, kx = 111.32 * Math.cos(lat0), ky = 110.57; let best = { off:Infinity, km:0, i:1 };
@@ -695,9 +697,20 @@ async function checkBridges(){
   const routes = state.routes, H = S.mode === 'truck' ? (+S.hft + S.hin / 12) * 0.3048 : 0;
   if (S.mode !== 'truck') { routes.forEach(r => r.br = { n:0, red:0, orange:0, items:[] }); if (state.routes === routes) routeSheet(); return; }
   const seen = new Map();
-  const boxes = routes.flatMap(r => routeBoxes(r.coords, 8, 30));
-  await Promise.all(boxes.map(async b => { try { (await queryBox(b)).forEach(x => seen.set((x.p.id || '') + x.lon.toFixed(5) + x.lat.toFixed(5), x)); } catch(_){} }));
+  // Check the WHOLE length of every route option: small boxes (about 10 km of road each) end to end,
+  // shared stretches asked only once, 8 requests at a time, and remember any box that failed.
+  const uniq = new Map();
+  routes.forEach(r => routeBoxes(r.coords, 10, 0, .006).forEach(b => uniq.set(b.map(v => v.toFixed(3)).join(','), b)));
+  const boxes = [...uniq.values()], failed = [];
+  let done = 0, nextBox = 0;
+  const worker = async () => { while (nextBox < boxes.length) { const b = boxes[nextBox++];
+    let ok = false; for (let t = 0; t < 2 && !ok; t++) { try { (await queryBox(b)).forEach(x => seen.set((x.p.id || '') + x.lon.toFixed(5) + x.lat.toFixed(5), x)); ok = true; } catch(_){} }
+    if (!ok) failed.push(b); done++;
+    if (state.routes !== routes) return;
+    const pct = Math.round(done / boxes.length * 100), tag = document.querySelectorAll('.brprog'); tag.forEach(e => e.textContent = `checking bridges ${pct}%`); } };
+  await Promise.all(Array.from({ length: Math.min(8, boxes.length) }, worker));
   if (state.routes !== routes) return;
+  const inFailed = r => failed.filter(b => r.coords.some(c => c[0] >= b[0] && c[0] <= b[2] && c[1] >= b[1] && c[1] <= b[3])).length;
   const feats = [...seen.values()];
   routes.forEach(r => {
     const cum = cumKm(r.coords), items = [];
@@ -716,7 +729,7 @@ async function checkBridges(){
     const low = items.filter(x => x.sure).sort((a, b) => a.clr - b.clr)[0];
     const maybe = items.filter(x => x.level === 'red' && !x.sure && projectOn(r.coords, null, [x.lon, x.lat]).off <= .04);
     maybe.forEach(x => x.maybe = true);
-    r.br = { n:items.length, red:red.length, orange:orange.length, maybe:maybe.length, items, lowest: low ? ftin(low.clr) : '', maybeLowest: maybe.length ? ftin(Math.min(...maybe.map(x => x.clr))) : '' };
+    r.br = { n:items.length, red:red.length, orange:orange.length, maybe:maybe.length, unchecked:inFailed(r), items, lowest: low ? ftin(low.clr) : '', maybeLowest: maybe.length ? ftin(Math.min(...maybe.map(x => x.clr))) : '' };
   });
   await pickSafeRoute();
   if ($('tabbody')) { routeSheet(); drawTimeLabels(); }
@@ -768,6 +781,7 @@ function showBridgeTab(){
   });
   const list = r.br.items.filter(x => x.level !== 'green' || x.sure).slice(0, 30);
   body.innerHTML = (S.mode !== 'truck' ? '<div class="muted">Bridge checks are for truck mode.</div>' : '')
+    + (r.br.unchecked ? `<div class="warnbox">⚠️ ${r.br.unchecked} stretch${r.br.unchecked > 1 ? 'es' : ''} of this route could not be checked because the bridge data did not load. Plan the route again, and watch the posted signs.</div>` : '')
     + (r.br.red ? `<div class="warnbox">🔴 ${r.br.red} bridge${r.br.red > 1 ? 's' : ''} lower than your truck (${esc(truckLabel())}).</div>` : r.br.maybe ? `<div class="warnbox">⚠️ ${r.br.maybe} possible low bridge${r.br.maybe > 1 ? 's' : ''} right next to this route (lowest ${esc(r.br.maybeLowest)}). We could not confirm you pass under it. Check the signs.</div>` : r.br.n ? `<div class="okbox">✅ ${r.br.n} bridge${r.br.n > 1 ? 's' : ''} on this route, none too low for your truck.</div>` : '<div class="okbox">✅ No bridges with a height limit on this route.</div>')
     + `<div class="list">${list.map(x => `<div class="it" role="button" tabindex="0" onclick="flyTo(${x.lon},${x.lat})"><div class="ic" style="color:${x.col}">${x.sure ? '●' : '◌'}</div><div class="tx"><b>${ftin(x.clr)} · ${esc(x.p.over || 'bridge')}</b><span class="muted">mile ${(x.km / 1.609).toFixed(0)} · bridge carries ${esc(x.p.on || '—')}${x.maybe ? ' · possible, check signs' : ''}</span></div></div>`).join('')}</div>
     <div class="muted" style="margin-top:8px">Source: US National Bridge Inventory. Dashed = near the route, not confirmed that it passes under. Always obey posted signs.</div>`;
