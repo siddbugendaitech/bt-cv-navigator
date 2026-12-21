@@ -824,9 +824,21 @@ async function loadBreaks(){
   const left = (+S.hosh * 60 + +S.hosm) * 60;
   if (!state.stops) { try { await loadStops(); } catch(_){} }
   const brks = [];
-  const nearestBefore = km => (state.stops || []).filter(x => x.km <= km).slice(-1)[0];
-  if (r.secs > 8 * 3600 && left > 8 * 3600) { const km = kmps * 8 * 3600 * 0.95; const s = nearestBefore(km); brks.push({ type:'30-min break', why:'Required after 8 hours of driving', km: s ? s.km : km, at: s ? s.km / kmps : km / kmps, s }); }
-  if (r.secs > left) { const km = kmps * left * 0.95; const s = nearestBefore(km); brks.push({ type:'10-hour rest', why:'Your driving hours run out', km: s ? s.km : km, at: s ? s.km / kmps : km / kmps, s }); }
+  // Find a truck stop close to where the break is due (not just the last one the route search returned):
+  // search around the due point, keep stops on the route within ~75 miles before it, take the latest one.
+  const stopBefore = async km => {
+    const cands = (state.stops || []).slice();
+    await Promise.all([15, 65].map(async back => { const c = pointAt(r.coords, cum, Math.max(0, km - back));
+      try { const x = await fetch(`https://api.tomtom.com/search/2/nearbySearch/.json?key=${TT}&lat=${c[1]}&lon=${c[0]}&radius=45000&categorySet=7358&limit=25`);
+        if (x.ok) ((await x.json()).results || []).forEach(y => cands.push({ name:(y.poi && y.poi.name) || 'Truck stop', addr:(y.address && y.address.freeformAddress) || '', lat:y.position.lat, lon:y.position.lon })); } catch(_){} }));
+    let best = null;
+    cands.forEach(c => { const pr = projectOn(r.coords, cum, [c.lon, c.lat]); if (pr.off > 2) return;   // must be right by the route
+      if (pr.km <= km && pr.km >= km - 120 && (!best || pr.km > best.km)) best = { ...c, km:pr.km }; });
+    return best;
+  };
+  const nearestBefore = km => stopBefore(km);
+  if (r.secs > 8 * 3600 && left > 8 * 3600) { const km = kmps * 8 * 3600 * 0.95; const s = await nearestBefore(km); brks.push({ type:'30-min break', why:'Required after 8 hours of driving', km: s ? s.km : km, at: s ? s.km / kmps : km / kmps, s }); }
+  if (r.secs > left) { const km = kmps * left * 0.95; const s = await nearestBefore(km); brks.push({ type:'10-hour rest', why:'Your driving hours run out', km: s ? s.km : km, at: s ? s.km / kmps : km / kmps, s }); }
   for (const b of brks) { const p = b.s ? [b.s.lon, b.s.lat] : pointAt(r.coords, cum, b.km);
     const [food, fuel] = await Promise.all([nearbyPOI(p[1], p[0], 7315).catch(() => []), nearbyPOI(p[1], p[0], 7311).catch(() => [])]); b.p = p; b.food = food; b.fuel = fuel; }
   state.breaks = brks;
