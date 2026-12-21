@@ -174,6 +174,7 @@
   .bwarn{font-weight:900;font-size:13px;padding:3px 8px;border-radius:8px;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.6);cursor:pointer;white-space:nowrap}
   .bwarn.orange{background:#F2B300;color:#1A1A1A}
   .bwarn.red{background:#E5483F;color:#fff;font-size:15px;padding:4px 10px}
+  .bwarn.maybe{border-style:dashed}
   .tlabel{background:var(--card);color:var(--ink);font-weight:800;font-size:13px;padding:4px 8px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:pointer;white-space:nowrap}
   .tlabel.sel{background:var(--blue);color:#fff;font-size:15px}
   .tlabel small{font-weight:600;opacity:.85}
@@ -475,6 +476,18 @@ function truckParams(){
   if (S.haz) p.vehicleLoadType = 'USHazmatClass3';
   return p;
 }
+// Same road, different spellings: the bridge database uses short codes ("NJTPK"), TomTom uses full names
+const ROAD_ALIASES = [
+  [/ (NJ ?TPKE?|NJ ?TURNPIKE|NEW JERSEY (TPKE?|TURNPIKE)) /, ['NJTPK', 'I95']],
+  [/ (GSP|GS ?PKWY|GARDEN STATE (PKWY|PARKWAY)|GARDEN ST PKWY) /, ['GSPKWY']],
+  [/ (PA ?TPKE?|PA TURNPIKE|PENNSYLVANIA (TPKE?|TURNPIKE)) /, ['PATPK']],
+  [/ (NYS? ?THRUWAY|NYST|NEW YORK STATE THRUWAY) /, ['NYTHRUWAY']],
+  [/ (MASS ?PIKE|MASSACHUSETTS (TPKE?|TURNPIKE)) /, ['MASSPIKE', 'I90']],
+  [/ (OHIO (TPKE?|TURNPIKE)|OH TPKE?) /, ['OHTPK']],
+  [/ (INDIANA TOLL (RD|ROAD)|IN TOLL RD) /, ['INTOLL']],
+  [/ (ATLANTIC CITY (EXPY|EXPRESSWAY)|ACE|AC EXPY) /, ['ACEXPY']],
+  [/ (PALISADES (INTERSTATE )?(PKWY|PARKWAY)|PIP) /, ['PIPKWY']],
+];
 function roadTokens(str){
   if (!str) return [];
   let s = (' ' + String(str).toUpperCase().replace(/[.,'()]/g, ' ').replace(/-/g, ' ') + ' ').replace(/\s+/g, ' ');
@@ -482,6 +495,7 @@ function roadTokens(str){
        .replace(/ (STATE ROUTE|STATE HWY|STATE HIGHWAY|ROUTE|RTE|RT|SR|NJ|NY|PA|IL|IN|OH|KY|MN|MD|DE|CT|MA) (?=\d)/g, ' SR ')
        .replace(/ (COUNTY ROUTE|COUNTY RD|COUNTY ROAD|CR|CO RD) (?=\d)/g, ' CR ');
   const out = new Set();
+  ROAD_ALIASES.forEach(([re, tokens]) => { if (re.test(s)) tokens.forEach(t => out.add(t)); });
   (s.match(/ (I|US|SR|CR) \d+[A-Z]?(?= )/g) || []).forEach(m => out.add(m.trim().replace(' ', '')));
   const SUF = { AVENUE:'AVE', STREET:'ST', ROAD:'RD', DRIVE:'DR', BOULEVARD:'BLVD', HIGHWAY:'HWY', PARKWAY:'PKWY', TURNPIKE:'TPKE', EXPRESSWAY:'EXPY', LANE:'LN', PIKE:'PK' };
   const name = s.replace(/ (I|US|SR|CR) \d+[A-Z]?(?= )/g, ' ').replace(/ (NB|SB|EB|WB|N|S|E|W|NORTH|SOUTH|EAST|WEST|OVER|UNDER|RAMP|AND|&) /g, ' ')
@@ -582,6 +596,7 @@ const TABS = [['bridges','🌉 Bridges'],['scales','⚖️ Scales'],['stops','�
 function routeCard(r, i){
   const br = r.br;
   const brTag = !br ? '<span class="tag">checking bridges…</span>' : br.red ? `<span class="tag red">⛔ Not safe: ${br.red} bridge${br.red > 1 ? 's' : ''} too low</span>`
+    : br.maybe ? `<span class="tag red">⚠️ ${br.maybe} possible low bridge${br.maybe > 1 ? 's' : ''} (${esc(br.maybeLowest)}), check</span>`
     : br.orange ? `<span class="tag amber">🌉 fits · ${br.orange} tight bridge${br.orange > 1 ? 's' : ''} (lowest ${esc(br.lowest)})</span>` : `<span class="tag green">✅ No low bridges</span>`;
   const fastest = state.routes.every(x => x.secs >= r.secs);
   const detourTag = r.safeDetour ? '<span class="tag green">🛡️ Avoids low bridge</span>' : '';
@@ -693,7 +708,9 @@ async function checkBridges(){
     items.sort((a, b) => a.km - b.km);
     const red = items.filter(x => x.level === 'red' && x.sure), orange = items.filter(x => x.level === 'orange' && x.sure);
     const low = items.filter(x => x.sure).sort((a, b) => a.clr - b.clr)[0];
-    r.br = { n:items.length, red:red.length, orange:orange.length, items, lowest: low ? ftin(low.clr) : '' };
+    const maybe = items.filter(x => x.level === 'red' && !x.sure && projectOn(r.coords, null, [x.lon, x.lat]).off <= .04);
+    maybe.forEach(x => x.maybe = true);
+    r.br = { n:items.length, red:red.length, orange:orange.length, maybe:maybe.length, items, lowest: low ? ftin(low.clr) : '', maybeLowest: maybe.length ? ftin(Math.min(...maybe.map(x => x.clr))) : '' };
   });
   await pickSafeRoute();
   if ($('tabbody')) { routeSheet(); drawTimeLabels(); }
@@ -702,7 +719,13 @@ async function checkBridges(){
 // A route that passes under a bridge lower than the truck is never the default:
 // switch to a route without one, or ask TomTom for a route that avoids those bridges.
 async function pickSafeRoute(){
-  const sel = state.routes[state.sel]; if (!sel || !sel.br || !sel.br.red) return;
+  const sel = state.routes[state.sel]; if (!sel || !sel.br) return;
+  if (!sel.br.red && sel.br.maybe) {
+    const clear = state.routes.findIndex(x => x.br && !x.br.red && !x.br.maybe);
+    if (clear >= 0) { state.sel = clear; drawRoutes(false); toast(`🌉 Switched to a route with no possible low bridges (the other passes near a ${esc(sel.br.maybeLowest)} bridge).`, 'var(--green2)', 6000); }
+    return;
+  }
+  if (!sel.br.red) return;
   const safe = state.routes.findIndex(x => x.br && !x.br.red);
   if (safe >= 0) { state.sel = safe; drawRoutes(false); toast(`🌉 Switched to a route that avoids a bridge too low for your truck (${esc(sel.br.lowest)}).`, 'var(--green2)', 6000); speak('Switched to a route that avoids a low bridge.'); return; }
   if (state.avoidTried) return; state.avoidTried = true;
@@ -721,26 +744,26 @@ function clearBridgeWarnings(){ bridgeWarn.forEach(m => m.remove()); bridgeWarn 
 function drawBridgeWarnings(){
   clearBridgeWarnings(); if (nav.on) return;
   const r = state.routes[state.sel]; if (!r || !r.br) return;
-  r.br.items.filter(x => x.sure && x.level !== 'green').forEach(x => {
-    const el = document.createElement('div'); el.className = 'bwarn ' + x.level;
-    el.innerHTML = `🌉 ${ftin(x.clr)}`; el.title = x.level === 'red' ? 'Too low for your truck' : 'Less than 1 ft to spare';
+  r.br.items.filter(x => (x.sure && x.level !== 'green') || x.maybe).forEach(x => {
+    const el = document.createElement('div'); el.className = 'bwarn ' + x.level + (x.maybe ? ' maybe' : '');
+    el.innerHTML = `🌉 ${ftin(x.clr)}${x.maybe ? ' ?' : ''}`; el.title = x.level === 'red' ? 'Too low for your truck' : 'Less than 1 ft to spare';
     bridgeWarn.push(new maplibregl.Marker({ element:el, anchor:'bottom' }).setLngLat([x.lon, x.lat]).setPopup(new maplibregl.Popup({ offset:24 }).setHTML(
-      `<b>🌉 Clearance ${ftin(x.clr)}</b><br>${x.level === 'red' ? '<b style="color:#FF5A5A">Too low for your truck</b>' : '<b style="color:#FFC53D">Your truck fits, with less than 1 ft to spare. Go slow.</b>'}<br>Under: ${esc(x.p.on || '—')}<br>Over: ${esc(x.p.over || '—')}`)).addTo(map));
+      `<b>🌉 Clearance ${ftin(x.clr)}</b><br>${x.level === 'red' ? (x.maybe ? '<b style="color:#FF5A5A">Possibly too low for your truck</b><br><i>Next to your route; we could not confirm you pass under it. Check the signs.</i>' : '<b style="color:#FF5A5A">Too low for your truck</b>') : '<b style="color:#FFC53D">Your truck fits, with less than 1 ft to spare. Go slow.</b>'}<br>Bridge carries: ${esc(x.p.on || '—')}<br>Goes over: ${esc(x.p.over || '—')}`)).addTo(map));
   });
 }
 function showBridgeTab(){
   const r = state.routes[state.sel]; const body = $('tabbody');
   if (!r.br) { body.innerHTML = '<div class="muted">Checking every bridge on the route…</div>'; return; }
-  r.br.items.filter(x => !(x.sure && x.level !== 'green')).forEach(x => {
+  r.br.items.filter(x => !((x.sure && x.level !== 'green') || x.maybe)).forEach(x => {
     const el = document.createElement('div'); const sz = x.level === 'green' ? 14 : 22;
     el.style.cssText = `width:${sz}px;height:${sz}px;border-radius:50%;background:${x.sure ? x.col : 'transparent'};border:${x.sure ? '2px solid #0A1428' : '3px dashed ' + x.col};box-shadow:0 0 0 3px ${x.col}55`;
     layerMarkers.push(new maplibregl.Marker({ element:el }).setLngLat([x.lon, x.lat]).setPopup(new maplibregl.Popup({ offset:10 }).setHTML(
-      `<b>🌉 Clearance ${ftin(x.clr)}</b><br>${x.level === 'red' ? '<b style="color:#FF5A5A">Too low for your truck</b>' : x.level === 'orange' ? '<b style="color:#FFC53D">Less than 1 ft to spare</b>' : '<b style="color:#3DDC97">Safe</b>'}<br>Under: ${esc(x.p.on || '—')}<br>Over: ${esc(x.p.over || '—')}${x.sure ? '' : '<br><i>Not confirmed that the route passes under it</i>'}`)).addTo(map));
+      `<b>🌉 Clearance ${ftin(x.clr)}</b><br>${x.level === 'red' ? '<b style="color:#FF5A5A">Too low for your truck</b>' : x.level === 'orange' ? '<b style="color:#FFC53D">Less than 1 ft to spare</b>' : '<b style="color:#3DDC97">Safe</b>'}<br>Bridge carries: ${esc(x.p.on || '—')}<br>Goes over: ${esc(x.p.over || '—')}${x.sure ? '<br><i>Your route goes under it</i>' : '<br><i>Near your route; not confirmed that you pass under it</i>'}`)).addTo(map));
   });
   const list = r.br.items.filter(x => x.level !== 'green' || x.sure).slice(0, 30);
   body.innerHTML = (S.mode !== 'truck' ? '<div class="muted">Bridge checks are for truck mode.</div>' : '')
-    + (r.br.red ? `<div class="warnbox">🔴 ${r.br.red} bridge${r.br.red > 1 ? 's' : ''} lower than your truck (${esc(truckLabel())}).</div>` : r.br.n ? `<div class="okbox">✅ ${r.br.n} bridge${r.br.n > 1 ? 's' : ''} on this route, none too low for your truck.</div>` : '<div class="okbox">✅ No bridges with a height limit on this route.</div>')
-    + `<div class="list">${list.map(x => `<div class="it" role="button" tabindex="0" onclick="flyTo(${x.lon},${x.lat})"><div class="ic" style="color:${x.col}">${x.sure ? '●' : '◌'}</div><div class="tx"><b>${ftin(x.clr)} · ${esc(x.p.over || 'bridge')}</b><span class="muted">mile ${(x.km / 1.609).toFixed(0)} · under ${esc(x.p.on || '—')}</span></div></div>`).join('')}</div>
+    + (r.br.red ? `<div class="warnbox">🔴 ${r.br.red} bridge${r.br.red > 1 ? 's' : ''} lower than your truck (${esc(truckLabel())}).</div>` : r.br.maybe ? `<div class="warnbox">⚠️ ${r.br.maybe} possible low bridge${r.br.maybe > 1 ? 's' : ''} right next to this route (lowest ${esc(r.br.maybeLowest)}). We could not confirm you pass under it. Check the signs.</div>` : r.br.n ? `<div class="okbox">✅ ${r.br.n} bridge${r.br.n > 1 ? 's' : ''} on this route, none too low for your truck.</div>` : '<div class="okbox">✅ No bridges with a height limit on this route.</div>')
+    + `<div class="list">${list.map(x => `<div class="it" role="button" tabindex="0" onclick="flyTo(${x.lon},${x.lat})"><div class="ic" style="color:${x.col}">${x.sure ? '●' : '◌'}</div><div class="tx"><b>${ftin(x.clr)} · ${esc(x.p.over || 'bridge')}</b><span class="muted">mile ${(x.km / 1.609).toFixed(0)} · bridge carries ${esc(x.p.on || '—')}${x.maybe ? ' · possible, check signs' : ''}</span></div></div>`).join('')}</div>
     <div class="muted" style="margin-top:8px">Source: US National Bridge Inventory. Dashed = near the route, not confirmed that it passes under. Always obey posted signs.</div>`;
 }
 
@@ -932,7 +955,7 @@ function bearingOf(a, b){ const R = Math.PI / 180, y = Math.sin((b[0]-a[0]) * R)
 function navLoad(r){
   nav.route = r; nav.coords = r.coords; nav.cum = cumKm(r.coords); nav.total = nav.cum[nav.cum.length - 1];
   nav.ins = r.ins.length ? r.ins : [{ off:r.meters, msg:'Arrive at your destination', man:'ARRIVE' }]; nav.spoken = {};
-  nav.br = (r.br ? r.br.items : []).filter(x => x.sure && x.level !== 'green');
+  nav.br = (r.br ? r.br.items : []).filter(x => (x.sure && x.level !== 'green') || x.maybe);
   if (!state.scales && S.mode === 'truck') fetchScales(r.coords).then(x => { state.scales = x; }).catch(() => {});
   map.getSource('route').setData(line(r.coords)); map.getSource('alts').setData({ type:'FeatureCollection', features:[] });
 }
@@ -989,8 +1012,8 @@ function navUpdate(p, heading, speed){
   const arrive = /^ARRIVE/.test(ins.man) || k === nav.ins.length - 1;
   $('navicon').textContent = MAN[ins.man] || '⬆️'; $('navdist').textContent = fmtD(dist); $('navmsg').textContent = ins.msg || (arrive ? 'Arrive at your destination' : 'Continue');
   const nb = nav.br.find(x => x.km > pr.km - .02 && x.km - pr.km < 3.2), nx = nav.ins[k + 1];
-  $('navthen').textContent = nb ? `🌉 ${nb.level === 'red' ? 'LOW BRIDGE' : 'Tight bridge'} ${ftin(nb.clr)} in ${fmtD((nb.km - pr.km) * 1000)}` : nx && nx.off - ins.off < 400 ? 'Then ' + (MAN[nx.man] || '⬆️') + ' ' + (nx.street || lc(nx.msg)) : '';
-  if (nb && !nav.spoken['br' + nb.km]) { nav.spoken['br' + nb.km] = 1; speak(`${nb.level === 'red' ? 'Warning. Low bridge' : 'Tight bridge'} ahead, ${ftin(nb.clr).replace('′', ' feet ').replace('″', ' inches')}.`); }
+  $('navthen').textContent = nb ? `🌉 ${nb.maybe ? 'POSSIBLE LOW BRIDGE' : nb.level === 'red' ? 'LOW BRIDGE' : 'Tight bridge'} ${ftin(nb.clr)} in ${fmtD((nb.km - pr.km) * 1000)}` : nx && nx.off - ins.off < 400 ? 'Then ' + (MAN[nx.man] || '⬆️') + ' ' + (nx.street || lc(nx.msg)) : '';
+  if (nb && !nav.spoken['br' + nb.km]) { nav.spoken['br' + nb.km] = 1; speak(`${nb.maybe ? 'Caution. Possible low bridge' : nb.level === 'red' ? 'Warning. Low bridge' : 'Tight bridge'} ahead, ${ftin(nb.clr).replace('′', ' feet ').replace('″', ' inches')}.`); }
   const remKm = Math.max(0, nav.total - pr.km), remS = remKm / (nav.total / nav.route.secs);
   $('navEta').textContent = clock(remS); $('navrem').textContent = `${hm(remS)} · ${fmtD(remKm * 1000)}`;
   if (arrive && remKm * 1000 < 40) { if (!nav.spoken.arr) { nav.spoken.arr = 1; speak('You have arrived at your destination.'); toast('🏁 You have arrived', 'var(--green2)'); setTimeout(navExit, 6000); } return; }
