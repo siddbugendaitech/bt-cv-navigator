@@ -638,7 +638,7 @@ async function showTab(){
     if (!state.tabCache[k]) state.tabCache[k] = await ({ scales:loadScales, stops:loadStops, parking:loadParking, breaks:loadBreaks, fuel:loadFuel, weather:loadWeather })[k]();
     if (curTab !== k || !$('tabbody')) return;
     $('tabbody').innerHTML = state.tabCache[k].html; (state.tabCache[k].after || (() => {}))();
-  } catch(e){ if ($('tabbody')) $('tabbody').innerHTML = `<div class="warnbox">${esc(e.message)}</div>`; }
+  } catch(e){ if ($('tabbody')) { $('tabbody').innerHTML = `<div class="warnbox">${esc(e.message)}</div><button class="btn2" id="tabretry" style="width:100%">↻ Retry</button>`; $('tabretry').onclick = () => { delete state.tabCache[k]; showTab(); }; } }
 }
 let layerMarkers = [];
 function clearLayerMarkers(){ layerMarkers.forEach(m => m.remove()); layerMarkers = []; }
@@ -660,15 +660,26 @@ const ftin = m => { const t = m / 0.3048, f = Math.floor(t), i = Math.round((t -
 function normBridge(a){ const g = k => a[k] !== undefined ? a[k] : a[k.toLowerCase()];
   return { id:clean(g('STRUCTURE_NUMBER_008') ?? g('structure_')), ref:clean(g('VERT_CLR_UND_REF_054A') ?? g('vert_clr_u')), clr:g('VERT_CLR_UND_054B') ?? g('vert_clr_1'),
     on:clean(g('FACILITY_CARRIED_007') ?? g('facility_c')), over:clean(g('FEATURES_DESC_006A') ?? g('features_d')) }; }
-async function queryBox(b){
+const fetchT = async (u, ms, o) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { return await fetch(u, { ...(o || {}), signal:c.signal }); } finally { clearTimeout(t); } };
+// If the bridge server says "too many results, list cut off", split the area into 4 and ask again (up to 2 levels)
+async function queryBox(b, depth){
+  depth = depth || 0;
+  const res = await queryBoxOnce(b);
+  if (!res.cut || depth >= 2) return res.items;
+  const [x0, y0, x1, y1] = b, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+  const parts = await Promise.all([[x0, y0, xm, ym], [xm, y0, x1, ym], [x0, ym, xm, y1], [xm, ym, x1, y1]].map(q => queryBox(q, depth + 1)));
+  return parts.flat();
+}
+async function queryBoxOnce(b){
   const base = { where:'1=1', geometry:b.map(x => x.toFixed(5)).join(','), geometryType:'esriGeometryEnvelope', inSR:'4326', outSR:'4326', spatialRel:'esriSpatialRelIntersects', returnGeometry:'true' };
   try {
-    const r = await fetch(NBI_AGOL + '?' + new URLSearchParams({ ...base, outFields:'STRUCTURE_NUMBER_008,VERT_CLR_UND_REF_054A,VERT_CLR_UND_054B,FACILITY_CARRIED_007,FEATURES_DESC_006A', f:'geojson' }));
+    const r = await fetchT(NBI_AGOL + '?' + new URLSearchParams({ ...base, outFields:'STRUCTURE_NUMBER_008,VERT_CLR_UND_REF_054A,VERT_CLR_UND_054B,FACILITY_CARRIED_007,FEATURES_DESC_006A', f:'geojson' }), 20000);
     if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(); if (j.error) throw new Error('server');
-    return (j.features || []).filter(f => f.geometry).map(f => ({ lon:f.geometry.coordinates[0], lat:f.geometry.coordinates[1], p:normBridge(f.properties || {}) }));
+    return { cut: !!(j.exceededTransferLimit || (j.properties && j.properties.exceededTransferLimit)),
+      items:(j.features || []).filter(f => f.geometry).map(f => ({ lon:f.geometry.coordinates[0], lat:f.geometry.coordinates[1], p:normBridge(f.properties || {}) })) };
   } catch(_){
-    const r = await fetch(NBI_DOT + '?' + new URLSearchParams({ ...base, outFields:'*', f:'json' })); if (!r.ok) throw new Error('Bridge data unavailable');
-    const j = await r.json(); return (j.features || []).filter(f => f.geometry).map(f => ({ lon:f.geometry.x, lat:f.geometry.y, p:normBridge(f.attributes || {}) }));
+    const r = await fetchT(NBI_DOT + '?' + new URLSearchParams({ ...base, outFields:'*', f:'json' }), 20000); if (!r.ok) throw new Error('Bridge data unavailable');
+    const j = await r.json(); return { cut: !!j.exceededTransferLimit, items:(j.features || []).filter(f => f.geometry).map(f => ({ lon:f.geometry.x, lat:f.geometry.y, p:normBridge(f.attributes || {}) })) };
   }
 }
 function routeBoxes(coords, maxKm, maxBoxes, pad){
@@ -967,7 +978,21 @@ async function fuelPrices(){
 
 // ---------- weather alerts (National Weather Service) ----------
 // ---------- weigh stations (OpenStreetMap locations + driver-reported open/closed) ----------
-const OVERPASS = 'https://overpass-api.de/api/interpreter';
+// Free OpenStreetMap servers: the main one is often busy, so try the others in turn (each with a time limit)
+const OVERPASS_SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+async function overpass(q){
+  let last = '';
+  for (const url of OVERPASS_SERVERS) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30000);
+    try {
+      const r = await fetch(url, { method:'POST', body:'data=' + encodeURIComponent(q), headers:{ 'Content-Type':'application/x-www-form-urlencoded' }, signal:ctl.signal });
+      if (r.ok) { const j = await r.json(); if (!j.remark || !/timed out|runtime error/i.test(j.remark)) return j.elements || []; last = 'timed out'; }
+      else last = 'HTTP ' + r.status;
+    } catch(e){ last = e.name === 'AbortError' ? 'timed out' : e.message; }
+    finally { clearTimeout(t); }
+  }
+  throw new Error(`Weigh station map data didn't load (${last}). The free servers are busy; tap Retry in a minute.`);
+}
 const FED_MAX_LB = 80000;   // federal gross weight limit on the Interstate system (without a permit)
 function overweightBox(){
   if (S.mode !== 'truck' || +S.wt <= FED_MAX_LB) return '';
@@ -976,11 +1001,13 @@ function overweightBox(){
 async function fetchScales(coords){
   const step = Math.max(1, Math.ceil(coords.length / 180)), pts = coords.filter((_, i) => i % step === 0).concat([coords[coords.length - 1]]);
   const poly = pts.map(c => c[1].toFixed(5) + ',' + c[0].toFixed(5)).join(',');
-  const q = `[out:json][timeout:25];(nwr["amenity"="weighbridge"](around:700,${poly});nwr["name"~"weigh station|weigh sta|scale house|port of entry|truck inspection",i](around:700,${poly}););out center tags;`;
-  const r = await fetch(OVERPASS, { method:'POST', body:'data=' + encodeURIComponent(q), headers:{ 'Content-Type':'application/x-www-form-urlencoded' } });
-  if (!r.ok) throw new Error('Weigh station data is busy right now. Try again in a minute.');
+  // Lighter query: only objects tagged as scales, or named like one AND tagged as a road facility (much faster than all names)
+  const q = `[out:json][timeout:40];(nwr["amenity"="weighbridge"](around:700,${poly});`
+    + `nwr["highway"]["name"~"weigh station|weigh sta|scale|port of entry|inspection station",i](around:700,${poly});`
+    + `nwr["amenity"]["name"~"weigh station|weigh sta|scale house|port of entry",i](around:700,${poly}););out center tags;`;
+  const els = await overpass(q);
   const cum = cumKm(coords), seen = new Set(), out = [];
-  ((await r.json()).elements || []).forEach(e => {
+  els.forEach(e => {
     const lat = e.lat ?? (e.center && e.center.lat), lon = e.lon ?? (e.center && e.center.lon); if (lat == null) return;
     const key = lat.toFixed(3) + ',' + lon.toFixed(3); if (seen.has(key)) return; seen.add(key);   // one pin per scale, even if mapped twice
     const t = e.tags || {}, pr = projectOn(coords, cum, [lon, lat]);
