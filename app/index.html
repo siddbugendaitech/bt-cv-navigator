@@ -266,6 +266,7 @@
   <div class="sec"><h4>About</h4><div class="muted">BT Navigator by Bugendaitech · truck-safe routing (TomTom), bridge clearances (US National Bridge Inventory), live truck parking (TPIMS), weather (NWS), diesel prices (EIA), AI break advice (Gemini). Settings are saved on this device.<br><br>
     <a class="link" href="/">Open the POC lab version →</a></div>
     <button class="btn2" id="install" style="width:100%;margin-top:10px">📲 Install app on this device</button>
+    <div id="iosinstall" class="okbox" style="display:none;margin-top:10px"></div>
   </div>
 </div>
 
@@ -1095,6 +1096,17 @@ if (cloud.sb) {
 let installEvt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('install').style.display = 'block'; });
 $('install').onclick = async () => { if (!installEvt) return; installEvt.prompt(); installEvt = null; $('install').style.display = 'none'; };
+// iPhone/iPad: no install button exists in Safari, so show the steps instead
+(() => {
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  if (!ios || installed) return;
+  const inApp = /CriOS|FxiOS|EdgiOS|GSA|FBAN|FBAV|Instagram|Line|Teams|Claude/i.test(navigator.userAgent) || !/Safari/i.test(navigator.userAgent);
+  $('iosinstall').style.display = 'block';
+  $('iosinstall').innerHTML = inApp
+    ? '📲 <b>Install on iPhone:</b> open <b>bt-cv-navigator.vercel.app/app</b> in <b>Safari</b> (it can\'t be installed from inside another app), then tap Share → <b>Add to Home Screen</b>.'
+    : '📲 <b>Install on iPhone:</b> tap the <b>Share</b> button (square with an arrow) → <b>Add to Home Screen</b> → Add.';
+})();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/app/sw.js', { scope:'/app/' }).catch(() => {});
 
 document.addEventListener('keydown', e => { const t = e.target; if ((e.key === 'Enter' || e.key === ' ') && t.matches && t.matches('[role=button]')) { e.preventDefault(); t.click(); } });
