@@ -65,6 +65,7 @@
   @media (min-width:900px){
     #sheet{left:12px;right:auto;bottom:12px;top:calc(80px + env(safe-area-inset-top));width:400px;max-height:none;border-radius:16px}
     #sheet.min,#sheet.mid{max-height:none}
+    body.hasfrom #sheet{top:calc(140px + env(safe-area-inset-top))}
     #grab{display:none}
     #top{right:auto;width:400px}
     .maplibregl-ctrl-bottom-right{bottom:6px!important}
@@ -170,6 +171,9 @@
   body.nav #toast{top:calc(160px + env(safe-area-inset-top))}
   #toast button{background:var(--card2);border-radius:10px;padding:8px 12px;margin:8px 4px 0}
   #install{display:none}
+  .bwarn{font-weight:900;font-size:13px;padding:3px 8px;border-radius:8px;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.6);cursor:pointer;white-space:nowrap}
+  .bwarn.orange{background:#F2B300;color:#1A1A1A}
+  .bwarn.red{background:#E5483F;color:#fff;font-size:15px;padding:4px 10px}
   .tlabel{background:var(--card);color:var(--ink);font-weight:800;font-size:13px;padding:4px 8px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:pointer;white-space:nowrap}
   .tlabel.sel{background:var(--blue);color:#fff;font-size:15px}
   .tlabel small{font-weight:600;opacity:.85}
@@ -387,6 +391,7 @@ $('recenter').onclick = resumeFollow;
 function setSheetH(){ document.documentElement.style.setProperty('--sheetH', Math.min($('sheet').offsetHeight, innerHeight * 0.72) + 'px'); }
 function sheetMode(m){ const sh = $('sheet'); sh.classList.toggle('min', m === 'min' || m === true); sh.classList.toggle('mid', m === 'mid'); setTimeout(setSheetH, 270); }
 function sheet(html, mode){
+  document.body.classList.toggle('hasfrom', $('fromrow').style.display === 'flex');
   $('sheetbody').innerHTML = html; if (mode !== undefined) sheetMode(mode); $('sheetbody').scrollTop = 0;
   requestAnimationFrame(setSheetH);
 }
@@ -438,7 +443,7 @@ function pickDest(p, go){
   state.dest = p; $('q').value = p.label; $('qclear').style.display = 'block'; $('qres').innerHTML = ''; $('q').blur();
   state.via = []; state.routes = []; addRecent(p);
   if (map.getSource('route')) { map.getSource('route').setData(line([])); map.getSource('alts').setData({ type:'FeatureCollection', features:[] }); }
-  clearLayerMarkers(); clearTimeLabels(); endMarkers.forEach(m => m.remove()); endMarkers = [];
+  clearLayerMarkers(); clearTimeLabels(); clearBridgeWarnings(); endMarkers.forEach(m => m.remove()); endMarkers = [];
   if (go) return directions();
   if (placeMarker) placeMarker.remove();
   placeMarker = endMarker(p, '#E5483F');
@@ -458,7 +463,7 @@ let routeFirst = true;
 function clearTrip(){
   state.dest = null; state.routes = []; state.via = []; state.tabCache = {};
   if (map.getSource('route')) { map.getSource('route').setData(line([])); map.getSource('alts').setData({ type:'FeatureCollection', features:[] }); }
-  clearLayerMarkers(); clearTimeLabels(); endMarkers.forEach(m => m.remove()); endMarkers = []; if (placeMarker) { placeMarker.remove(); placeMarker = null; }
+  clearLayerMarkers(); clearTimeLabels(); clearBridgeWarnings(); endMarkers.forEach(m => m.remove()); endMarkers = []; if (placeMarker) { placeMarker.remove(); placeMarker = null; }
   state.from = null; $('from').value = ''; $('fromrow').style.display = 'none'; homeSheet();
 }
 
@@ -485,7 +490,7 @@ function roadTokens(str){
   return [...out];
 }
 let extOk = true;
-async function route(a, b, withIns, alts){
+async function route(a, b, withIns, alts, avoidRects){
   await keyReady;
   const params = truckParams();
   const qs = new URLSearchParams({ key:TT, routeType:'fastest', traffic:'true', ...params, ...(withIns ? { instructionsType:'text', language:'en-US' } : {}) });
@@ -494,8 +499,11 @@ async function route(a, b, withIns, alts){
   if (alts && !state.via.length) qs.set('maxAlternatives', String(alts));
   if (params.travelMode !== 'pedestrian') { if (S.toll) qs.append('avoid', 'tollRoads'); if (S.hwy) qs.append('avoid', 'motorways'); }
   const locs = [a, ...state.via, b].map(p => `${(+p.lat).toFixed(6)},${(+p.lon).toFixed(6)}`).join(':');
-  const r = await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${locs}/json?${qs}`);
-  if (!r.ok && ext && (r.status === 400 || r.status === 403)) { extOk = false; return route(a, b, withIns, alts); }
+  const url = `https://api.tomtom.com/routing/1/calculateRoute/${locs}/json?${qs}`;
+  const r = avoidRects && avoidRects.length
+    ? await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ avoidAreas:{ rectangles:avoidRects } }) })
+    : await fetch(url);
+  if (!r.ok && ext && (r.status === 400 || r.status === 403)) { extOk = false; return route(a, b, withIns, alts, avoidRects); }
   if (!r.ok) { let m = ''; try { const j = await r.json(); m = (j.detailedError && j.detailedError.message) || (j.error && j.error.description) || ''; } catch(_){} throw new Error(m || 'HTTP ' + r.status); }
   return (await r.json()).routes.map(parseRoute);
 }
@@ -530,7 +538,7 @@ async function planRoute(){
   try {
     const routes = await route(a, b, true, 2);
     if (seq !== planSeq) return;
-    state.a = a; state.routes = routes; state.sel = 0; state.tabCache = {}; state.scales = null;
+    state.a = a; state.routes = routes; state.sel = 0; state.tabCache = {}; state.scales = null; state.avoidTried = false;
     endMarkers.forEach(m => m.remove());
     endMarkers = [endMarker(a, '#3DDC97'), endMarker(b, '#FF8A3D'), ...state.via.map(v => endMarker(v, '#FFD54A'))];
     drawRoutes(true); routeSheet();
@@ -565,7 +573,7 @@ function drawRoutes(fit){
       { padding: wide ? { top:100, bottom:60, left:440, right:80 } : { top:160, bottom: Math.round(innerHeight * 0.46) + 50, left:40, right:70 }, duration:900 });
   }
 }
-function selectRoute(i){ state.sel = i; state.tabCache = {}; state.scales = null; drawRoutes(false); routeSheet(); }
+function selectRoute(i){ state.sel = i; state.tabCache = {}; state.scales = null; drawRoutes(false); routeSheet(); drawBridgeWarnings(); }
 window.selectRoute = selectRoute;
 
 // ---------- route sheet ----------
@@ -573,12 +581,13 @@ let curTab = 'bridges';
 const TABS = [['bridges','🌉 Bridges'],['scales','⚖️ Scales'],['stops','⛽ Truck stops'],['parking','🅿️ Parking'],['breaks','😴 Breaks'],['fuel','💲 Fuel'],['weather','🌦️ Weather']];
 function routeCard(r, i){
   const br = r.br;
-  const brTag = !br ? '<span class="tag">checking bridges…</span>' : br.red ? `<span class="tag red">🔴 ${br.red} bridge${br.red > 1 ? 's' : ''} too low</span>`
-    : br.orange ? `<span class="tag amber">🟠 ${br.orange} tight bridge${br.orange > 1 ? 's' : ''}</span>` : `<span class="tag green">✅ No low bridges</span>`;
+  const brTag = !br ? '<span class="tag">checking bridges…</span>' : br.red ? `<span class="tag red">⛔ Not safe: ${br.red} bridge${br.red > 1 ? 's' : ''} too low</span>`
+    : br.orange ? `<span class="tag amber">🌉 fits · ${br.orange} tight bridge${br.orange > 1 ? 's' : ''} (lowest ${esc(br.lowest)})</span>` : `<span class="tag green">✅ No low bridges</span>`;
   const fastest = state.routes.every(x => x.secs >= r.secs);
+  const detourTag = r.safeDetour ? '<span class="tag green">🛡️ Avoids low bridge</span>' : '';
   return `<div class="rcard${i === state.sel ? ' sel' : ''}" data-r="${i}">
     <div class="t">${hm(r.secs)} <small>${mi(r.meters)} · arrive ${clock(r.secs)}</small></div>
-    <div>${fastest ? '<span class="tag green">Fastest</span>' : ''}${r.via.length ? `<span class="muted" style="margin-right:2px">via</span>${r.via.map(shield).join('')}` : ''}${r.delay >= 120 ? `<span class="tag amber">+${hm(r.delay)} traffic</span>` : '<span class="tag">light traffic</span>'}${brTag}</div></div>`;
+    <div>${detourTag}${fastest && !r.safeDetour ? '<span class="tag green">Fastest</span>' : ''}${r.via.length ? `<span class="muted" style="margin-right:2px">via</span>${r.via.map(shield).join('')}` : ''}${r.delay >= 120 ? `<span class="tag amber">+${hm(r.delay)} traffic</span>` : '<span class="tag">light traffic</span>'}${brTag}</div></div>`;
 }
 function routeSheet(){
   const r = state.routes[state.sel]; if (!r) return;
@@ -686,12 +695,43 @@ async function checkBridges(){
     const low = items.filter(x => x.sure).sort((a, b) => a.clr - b.clr)[0];
     r.br = { n:items.length, red:red.length, orange:orange.length, items, lowest: low ? ftin(low.clr) : '' };
   });
+  await pickSafeRoute();
   if ($('tabbody')) { routeSheet(); drawTimeLabels(); }
+  drawBridgeWarnings();
+}
+// A route that passes under a bridge lower than the truck is never the default:
+// switch to a route without one, or ask TomTom for a route that avoids those bridges.
+async function pickSafeRoute(){
+  const sel = state.routes[state.sel]; if (!sel || !sel.br || !sel.br.red) return;
+  const safe = state.routes.findIndex(x => x.br && !x.br.red);
+  if (safe >= 0) { state.sel = safe; drawRoutes(false); toast(`🌉 Switched to a route that avoids a bridge too low for your truck (${esc(sel.br.lowest)}).`, 'var(--green2)', 6000); speak('Switched to a route that avoids a low bridge.'); return; }
+  if (state.avoidTried) return; state.avoidTried = true;
+  const low = state.routes.flatMap(x => (x.br ? x.br.items : []).filter(i => i.sure && i.level === 'red')).slice(0, 10);
+  const rects = low.map(i => ({ southWestCorner:{ latitude:i.lat - .0009, longitude:i.lon - .0012 }, northEastCorner:{ latitude:i.lat + .0009, longitude:i.lon + .0012 } }));
+  toast('🌉 This route goes under a bridge that is too low. Finding a route around it…', 'var(--amber)', 6000);
+  try {
+    const [alt] = await route(state.a, state.dest, true, 0, rects);
+    if (!alt) return; alt.safeDetour = true; state.routes = state.routes.concat([alt]); state.sel = state.routes.length - 1; state.tabCache = {};
+    drawRoutes(false); return checkBridges();   // check the new route's bridges too
+  } catch(e){ toast('Could not find a route around the low bridge: ' + esc(e.message), 'var(--red)', 7000); }
+}
+// Tight and too-low bridges on the chosen route: big labels with the height, always on the map
+let bridgeWarn = [];
+function clearBridgeWarnings(){ bridgeWarn.forEach(m => m.remove()); bridgeWarn = []; }
+function drawBridgeWarnings(){
+  clearBridgeWarnings(); if (nav.on) return;
+  const r = state.routes[state.sel]; if (!r || !r.br) return;
+  r.br.items.filter(x => x.sure && x.level !== 'green').forEach(x => {
+    const el = document.createElement('div'); el.className = 'bwarn ' + x.level;
+    el.innerHTML = `🌉 ${ftin(x.clr)}`; el.title = x.level === 'red' ? 'Too low for your truck' : 'Less than 1 ft to spare';
+    bridgeWarn.push(new maplibregl.Marker({ element:el, anchor:'bottom' }).setLngLat([x.lon, x.lat]).setPopup(new maplibregl.Popup({ offset:24 }).setHTML(
+      `<b>🌉 Clearance ${ftin(x.clr)}</b><br>${x.level === 'red' ? '<b style="color:#FF5A5A">Too low for your truck</b>' : '<b style="color:#FFC53D">Your truck fits, with less than 1 ft to spare. Go slow.</b>'}<br>Under: ${esc(x.p.on || '—')}<br>Over: ${esc(x.p.over || '—')}`)).addTo(map));
+  });
 }
 function showBridgeTab(){
   const r = state.routes[state.sel]; const body = $('tabbody');
   if (!r.br) { body.innerHTML = '<div class="muted">Checking every bridge on the route…</div>'; return; }
-  r.br.items.forEach(x => {
+  r.br.items.filter(x => !(x.sure && x.level !== 'green')).forEach(x => {
     const el = document.createElement('div'); const sz = x.level === 'green' ? 14 : 22;
     el.style.cssText = `width:${sz}px;height:${sz}px;border-radius:50%;background:${x.sure ? x.col : 'transparent'};border:${x.sure ? '2px solid #0A1428' : '3px dashed ' + x.col};box-shadow:0 0 0 3px ${x.col}55`;
     layerMarkers.push(new maplibregl.Marker({ element:el }).setLngLat([x.lon, x.lat]).setPopup(new maplibregl.Popup({ offset:10 }).setHTML(
@@ -903,7 +943,7 @@ async function navStart(src){
   if (r.br && r.br.red && !confirm(`This route passes under a bridge lower than your truck (${r.br.lowest}). Start anyway?`)) return;
   speak('Starting navigation.');
   Object.assign(nav, { on:true, src, follow:true, demoKm:0, lastFix:null, last:null });
-  navLoad(r); clearLayerMarkers(); clearTimeLabels(); document.body.classList.add('nav'); $('recenter').style.display = 'none';
+  navLoad(r); clearLayerMarkers(); clearTimeLabels(); clearBridgeWarnings(); document.body.classList.add('nav'); $('recenter').style.display = 'none';
   try { if (navigator.wakeLock) nav.wake = await navigator.wakeLock.request('screen'); } catch(_){}
   const first = nav.ins.find(i => !/^DEPART/.test(i.man)) || nav.ins[0];
   const intro = `Starting route to ${state.dest.label}. ${hm(r.secs)}. ` + (first ? 'Then ' + lc(first.msg) + '.' : '');
@@ -971,7 +1011,7 @@ function navExit(){
   if (nav.marker) { nav.marker.remove(); nav.marker = null; }
   clearInterval(nav.backT); document.body.classList.remove('nav'); $('recenter').style.display = 'none';
   map.easeTo({ pitch:0, bearing:0, duration:600 });
-  if (state.routes.length) { routeFirst = true; drawRoutes(true); routeSheet(); } else homeSheet();
+  if (state.routes.length) { routeFirst = true; drawRoutes(true); routeSheet(); drawBridgeWarnings(); } else homeSheet();
 }
 $('navexit').onclick = navExit;
 
