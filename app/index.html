@@ -126,7 +126,7 @@
   /* report sheet */
   #repsheet{display:none;position:fixed;left:0;right:0;bottom:0;z-index:45;background:var(--card);border-radius:20px 20px 0 0;padding:16px 14px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.6)}
   #repsheet.open{display:block}
-  #repgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
+  #repgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
   #repgrid button{background:var(--card2);border-radius:14px;padding:12px 4px;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:6px}
   #repgrid button b{font-size:28px}
   @media (min-width:900px){#repsheet{left:auto;right:16px;bottom:16px;width:420px;border-radius:16px}}
@@ -500,7 +500,7 @@ async function planRoute(){
   try {
     const routes = await route(a, b, true, 2);
     if (seq !== planSeq) return;
-    state.a = a; state.routes = routes; state.sel = 0; state.tabCache = {};
+    state.a = a; state.routes = routes; state.sel = 0; state.tabCache = {}; state.scales = null;
     endMarkers.forEach(m => m.remove());
     endMarkers = [endMarker(a, '#3DDC97'), endMarker(b, '#FF8A3D'), ...state.via.map(v => endMarker(v, '#FFD54A'))];
     drawRoutes(true); routeSheet();
@@ -535,12 +535,12 @@ function drawRoutes(fit){
       { padding: wide ? { top:100, bottom:60, left:440, right:80 } : { top:160, bottom: Math.round(innerHeight * 0.46) + 50, left:40, right:70 }, duration:900 });
   }
 }
-function selectRoute(i){ state.sel = i; state.tabCache = {}; drawRoutes(false); routeSheet(); }
+function selectRoute(i){ state.sel = i; state.tabCache = {}; state.scales = null; drawRoutes(false); routeSheet(); }
 window.selectRoute = selectRoute;
 
 // ---------- route sheet ----------
 let curTab = 'bridges';
-const TABS = [['bridges','🌉 Bridges'],['stops','⛽ Truck stops'],['parking','🅿️ Parking'],['breaks','😴 Breaks'],['fuel','💲 Fuel'],['weather','🌦️ Weather']];
+const TABS = [['bridges','🌉 Bridges'],['scales','⚖️ Scales'],['stops','⛽ Truck stops'],['parking','🅿️ Parking'],['breaks','😴 Breaks'],['fuel','💲 Fuel'],['weather','🌦️ Weather']];
 function routeCard(r, i){
   const br = r.br;
   const brTag = !br ? '<span class="tag">checking bridges…</span>' : br.red ? `<span class="tag red">🔴 ${br.red} bridge${br.red > 1 ? 's' : ''} too low</span>`
@@ -557,6 +557,7 @@ function routeSheet(){
     <div class="row" style="margin:10px 0"><button class="bigbtn" id="go" style="flex:3">▲ Start</button><button class="btn2" id="demo" style="flex:1">Demo</button></div>
     ${state.via.length ? `<div class="muted" style="margin:4px 0">Stops: ${state.via.map((v, i) => `${esc(v.label)} <button class="link" data-unstop="${i}">✕</button>`).join(' · ')}</div>` : ''}
     <div>${state.routes.map(routeCard).join('')}</div>
+    ${overweightBox()}
     ${r.br && r.br.red ? `<div class="warnbox">⚠️ This route passes under a bridge lower than your truck (${esc(r.br.lowest)}). Pick another route or check the Bridges tab.</div>` : ''}
     <div class="tabs">${TABS.map(([k, t]) => `<button class="tab${k === curTab ? ' on' : ''}" data-tab="${k}">${t}</button>`).join('')}</div>
     <div id="tabbody"></div>`, first ? 'mid' : undefined);
@@ -573,7 +574,7 @@ async function showTab(){
   if (k === 'bridges') { showBridgeTab(); return; }
   body.innerHTML = '<div class="muted">Loading…</div>';
   try {
-    if (!state.tabCache[k]) state.tabCache[k] = await ({ stops:loadStops, parking:loadParking, breaks:loadBreaks, fuel:loadFuel, weather:loadWeather })[k]();
+    if (!state.tabCache[k]) state.tabCache[k] = await ({ scales:loadScales, stops:loadStops, parking:loadParking, breaks:loadBreaks, fuel:loadFuel, weather:loadWeather })[k]();
     if (curTab !== k || !$('tabbody')) return;
     $('tabbody').innerHTML = state.tabCache[k].html; (state.tabCache[k].after || (() => {}))();
   } catch(e){ if ($('tabbody')) $('tabbody').innerHTML = `<div class="warnbox">${esc(e.message)}</div>`; }
@@ -774,6 +775,57 @@ async function loadFuel(){
 }
 
 // ---------- weather alerts (National Weather Service) ----------
+// ---------- weigh stations (OpenStreetMap locations + driver-reported open/closed) ----------
+const OVERPASS = 'https://overpass-api.de/api/interpreter';
+const FED_MAX_LB = 80000;   // federal gross weight limit on the Interstate system (without a permit)
+function overweightBox(){
+  if (S.mode !== 'truck' || +S.wt <= FED_MAX_LB) return '';
+  return `<div class="warnbox">⚖️ Your truck is set to ${(+S.wt).toLocaleString()} lb, over the ${FED_MAX_LB.toLocaleString()} lb federal limit on Interstates. You need an overweight permit for this trip. Check the weight in Settings.</div>`;
+}
+async function fetchScales(coords){
+  const step = Math.max(1, Math.ceil(coords.length / 180)), pts = coords.filter((_, i) => i % step === 0).concat([coords[coords.length - 1]]);
+  const poly = pts.map(c => c[1].toFixed(5) + ',' + c[0].toFixed(5)).join(',');
+  const q = `[out:json][timeout:25];(nwr["amenity"="weighbridge"](around:700,${poly});nwr["name"~"weigh station|weigh sta|scale house|port of entry|truck inspection",i](around:700,${poly}););out center tags;`;
+  const r = await fetch(OVERPASS, { method:'POST', body:'data=' + encodeURIComponent(q), headers:{ 'Content-Type':'application/x-www-form-urlencoded' } });
+  if (!r.ok) throw new Error('Weigh station data is busy right now. Try again in a minute.');
+  const cum = cumKm(coords), seen = new Set(), out = [];
+  ((await r.json()).elements || []).forEach(e => {
+    const lat = e.lat ?? (e.center && e.center.lat), lon = e.lon ?? (e.center && e.center.lon); if (lat == null) return;
+    const key = lat.toFixed(3) + ',' + lon.toFixed(3); if (seen.has(key)) return; seen.add(key);   // one pin per scale, even if mapped twice
+    const t = e.tags || {}, pr = projectOn(coords, cum, [lon, lat]);
+    out.push({ lat, lon, km:pr.km, name: t.name || 'Weigh station', hwy: t.ref || '', dir: t.direction || '' });
+  });
+  return out.sort((a, b) => a.km - b.km);
+}
+function scaleStatus(x){
+  const now = Date.now(), near = (state.reps || []).filter(r => (r.type === 'weigh_open' || r.type === 'weigh_closed') && r.expires > now &&
+    Math.hypot((r.lon - x.lon) * 111.32 * Math.cos(x.lat * Math.PI / 180), (r.lat - x.lat) * 110.57) <= .5);
+  if (!near.length) return { txt:'No recent reports', col:'#A4ABB6', open:null };
+  const r = near.sort((a, b) => b.expires - a.expires)[0], open = r.type === 'weigh_open';
+  return { txt: open ? 'Open' : 'Closed', col: open ? '#E5483F' : '#4ED08A', open, by:r.by, confirmed:r.confirmed };
+}
+async function loadScales(){
+  const r = state.routes[state.sel];
+  const items = await fetchScales(r.coords); state.scales = items;
+  const head = (S.mode === 'truck' ? `<div class="muted" style="margin-bottom:6px">Your truck: ${(+S.wt).toLocaleString()} lb · federal Interstate limit ${FED_MAX_LB.toLocaleString()} lb</div>` : '') + overweightBox();
+  const row = x => { const st = scaleStatus(x); return `<div class="it" role="button" tabindex="0" onclick="flyTo(${x.lon},${x.lat})"><div class="ic">⚖️</div><div class="tx"><b>${esc(x.name)}</b><span class="muted">mile ${(x.km / 1.609).toFixed(0)}${x.hwy ? ' · ' + esc(x.hwy) : ''}${st.by ? ' · reported by ' + esc(st.by) : ''}</span></div><b style="color:${st.col};font-size:13px;text-align:right">${st.txt}</b></div>`; };
+  return { html: head + (items.length ? `<div class="list">${items.map(row).join('')}</div>` : '<div class="muted">No weigh stations found along this route.</div>')
+    + `<div class="muted" style="margin-top:8px">Locations from OpenStreetMap. Open / closed comes from other drivers and expires after an hour. Passing a scale? Tap 📣 and report it.</div>`,
+    after: () => items.forEach(x => { const st = scaleStatus(x);
+      pinM(x.lon, x.lat, '⚖️', st.open === null ? '#5B6270' : st.col, `<b>⚖️ ${esc(x.name)}</b><br><b style="color:${st.col}">${st.txt}</b>${x.hwy ? '<br>' + esc(x.hwy) : ''}<br><button onclick="reportHere('weigh_open')">Report open</button><button onclick="reportHere('weigh_closed')">Report closed</button>`); }) };
+}
+const scaleWarned = new Set(), scaleAsked = new Set();
+function scaleAlerts(p, pr){
+  (state.scales || []).forEach(x => {
+    const ahead = projectOn(nav.coords, nav.cum, [x.lon, x.lat]); if (ahead.off > .25) return;   // not on this route
+    const d = ahead.km - pr.km, key = x.lat.toFixed(4) + x.lon.toFixed(4);
+    if (d > 0 && d <= 3.2 && !scaleWarned.has(key)) { scaleWarned.add(key); const st = scaleStatus(x);
+      toast(`⚖️ Weigh station in ${(d / 1.609).toFixed(1)} mi<br><span style="font-weight:400;font-size:13px">${st.open === null ? 'No recent reports' : 'Reported ' + st.txt.toLowerCase()}</span>`, st.col, 7000);
+      speak(`Weigh station in ${(d / 1.609).toFixed(1).replace(/\.0$/, '')} miles${st.open === null ? '' : ', reported ' + st.txt.toLowerCase()}.`); }
+    if (d < -.05 && d > -.6 && !scaleAsked.has(key) && cloud.user) { scaleAsked.add(key);
+      toast(`⚖️ Was the scale open?<div><button onclick="reportHere('weigh_open')">Open</button><button onclick="reportHere('weigh_closed')">Closed</button></div>`, 'var(--amber)', 10000); }
+  });
+}
 async function loadWeather(){
   const r = state.routes[state.sel], c = r.coords, seen = new Map();
   await Promise.all(Array.from({ length:6 }, (_, i) => c[Math.floor(i * (c.length - 1) / 5)]).map(async ([lon, lat]) => {
@@ -811,6 +863,7 @@ function navLoad(r){
   nav.route = r; nav.coords = r.coords; nav.cum = cumKm(r.coords); nav.total = nav.cum[nav.cum.length - 1];
   nav.ins = r.ins.length ? r.ins : [{ off:r.meters, msg:'Arrive at your destination', man:'ARRIVE' }]; nav.spoken = {};
   nav.br = (r.br ? r.br.items : []).filter(x => x.sure && x.level !== 'green');
+  if (!state.scales && S.mode === 'truck') fetchScales(r.coords).then(x => { state.scales = x; }).catch(() => {});
   map.getSource('route').setData(line(r.coords)); map.getSource('alts').setData({ type:'FeatureCollection', features:[] });
 }
 function navMarker(p, b){ if (!nav.marker) { const el = document.createElement('div'); el.innerHTML = TRUCK_SVG; nav.marker = new maplibregl.Marker({ element:el, rotationAlignment:'map', pitchAlignment:'map' }).setLngLat(p).addTo(map); } nav.marker.setLngLat(p).setRotation(b); }
@@ -846,6 +899,7 @@ function navUpdate(p, heading, speed){
   if (state.via.length) { const v = state.via[0]; if (Math.hypot((p[0]-v.lon) * 111.32 * Math.cos(v.lat * Math.PI / 180), (p[1]-v.lat) * 110.57) < .2) { state.via.shift(); toast(`📍 Reached stop: ${esc(v.label)}`, 'var(--green2)'); speak('You have reached your stop.'); } }
   reportAlerts(p);
   const pr = projectOn(nav.coords, nav.cum, p);
+  if (S.mode === 'truck') scaleAlerts(p, pr);
   if (pr.off > (S.mode === 'pedestrian' ? .035 : .06) && Date.now() - nav.lastReroute > 12000 && nav.src !== 'demo') { navReroute(p); return; }
   const rb = bearingOf(nav.coords[pr.i - 1], nav.coords[pr.i]);
   const b = heading != null && !isNaN(heading) && (speed || 0) > 1 ? heading : rb; nav.bearing = b;
@@ -894,7 +948,8 @@ $('navexit').onclick = navExit;
 // ---------- driver reports (shared, Waze-style) ----------
 const TYPES = { police:{ label:'Police', icon:'🚓', color:'#2F8CFF', ttl:30 }, dot:{ label:'DOT inspection', icon:'👮', color:'#2F8CFF', ttl:30 }, traffic:{ label:'Traffic jam', icon:'🚦', color:'#FF8A3D', ttl:30 },
   crash:{ label:'Crash', icon:'💥', color:'#FF5A5A', ttl:90 }, hazard:{ label:'Hazard', icon:'⚠️', color:'#FFC53D', ttl:60 }, parking:{ label:'Parking full', icon:'🅿️', color:'#A78BFA', ttl:45 },
-  weather:{ label:'Wind / ice', icon:'🌬️', color:'#5CD3FF', ttl:120 }, closure:{ label:'Road closed', icon:'⛔', color:'#FF8A3D', ttl:240 } };
+  weather:{ label:'Wind / ice', icon:'🌬️', color:'#5CD3FF', ttl:120 }, closure:{ label:'Road closed', icon:'⛔', color:'#FF8A3D', ttl:240 },
+  weigh_open:{ label:'Scale open', icon:'⚖️', color:'#E5483F', ttl:60 }, weigh_closed:{ label:'Scale closed', icon:'⚖️', color:'#4ED08A', ttl:60 } };
 const SB_URL = 'https://piqvipmfmtoaiuffhula.supabase.co', SB_KEY = 'sb_publishable_UeGz5ItzKRTDIgSM6912lQ_YhHSwPDR';
 const cloud = { sb:null, user:null, profile:null, reps:[], ok:null, voted:{} };
 try { if (window.supabase) cloud.sb = window.supabase.createClient(SB_URL, SB_KEY); } catch(_){}

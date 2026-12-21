@@ -15,7 +15,7 @@ create table if not exists public.profiles (
 
 create table if not exists public.reports (
   id bigint generated always as identity primary key,
-  type text not null check (type in ('police','traffic','dot','hazard','crash','parking','weather','closure')),
+  type text not null check (type in ('police','traffic','dot','hazard','crash','parking','weather','closure','weigh_open','weigh_closed')),
   lat double precision not null check (lat between -90 and 90),
   lon double precision not null check (lon between -180 and 180),
   reporter uuid references public.profiles(id) on delete set null,
@@ -55,7 +55,7 @@ returns double precision language sql immutable as $$
 -- How long each report type stays alive (minutes), same as the app.
 create or replace function public.ttl_min(t text) returns int language sql immutable as $$
   select case t when 'police' then 30 when 'traffic' then 30 when 'dot' then 30 when 'hazard' then 60
-                when 'crash' then 90 when 'parking' then 45 when 'weather' then 120 when 'closure' then 240 else 30 end $$;
+                when 'crash' then 90 when 'parking' then 45 when 'weather' then 120 when 'closure' then 240 when 'weigh_open' then 60 when 'weigh_closed' then 60 else 30 end $$;
 
 -- ============ New user -> profile ============
 create or replace function public.handle_new_user() returns trigger
@@ -84,7 +84,7 @@ begin
   if uid is null then raise exception 'Sign in to share reports with other drivers'; end if;
   insert into public.profiles (id, handle) values (uid, 'driver') on conflict (id) do nothing;
   select * into me from public.profiles where id = uid;
-  if public.ttl_min(p_type) is null or p_type not in ('police','traffic','dot','hazard','crash','parking','weather','closure') then
+  if public.ttl_min(p_type) is null or p_type not in ('police','traffic','dot','hazard','crash','parking','weather','closure','weigh_open','weigh_closed') then
     raise exception 'Unknown report type'; end if;
 
   -- 1. You must be there: report only near your own GPS position
@@ -123,6 +123,12 @@ begin
   values (p_type, p_lat, p_lon, uid, now() + make_interval(mins => public.ttl_min(p_type)), public.rank_level(me.points) >= 3)
   returning id into new_id;
   update public.profiles set points = points + 5, reports_made = reports_made + 1 where id = uid;
+  -- 6. Weigh station status: a fresh "open" report replaces an older "closed" one at the same scale (and the other way round)
+  if p_type in ('weigh_open','weigh_closed') then
+    update public.reports set status = 'removed'
+     where status = 'active' and id <> new_id and public.dist_m(lat, lon, p_lat, p_lon) <= 500
+       and type = case p_type when 'weigh_open' then 'weigh_closed' else 'weigh_open' end;
+  end if;
   return json_build_object('id', new_id, 'merged', false);
 end $$;
 
