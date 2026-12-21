@@ -1436,6 +1436,29 @@ async function loadProfile(){
 }
 const RANKS = [[0,'Rookie'],[100,'Road Dog'],[500,'Gear Jammer'],[1500,'Highway Captain'],[5000,'Road King'],[15000,'Million Miler']];
 const rankOf = p => { let i = 0; RANKS.forEach((r, k) => { if (p >= r[0]) i = k; }); return { lvl:i + 1, name:RANKS[i][1], next:RANKS[i + 1] }; };
+// ---------- sign-up checks: only real, reachable email addresses ----------
+const THROWAWAY = /(^|\.)(mailinator|guerrillamail|guerrillamailblock|sharklasers|10minutemail|tempmail|temp-mail|yopmail|trashmail|getnada|dispostable|maildrop|throwawaymail|fakeinbox|mintemail|mohmal|emailondeck|tempr|discard|spamgourmet|burnermail)\.[a-z.]+$/i;
+async function domainTakesMail(domain){
+  // Public DNS lookup (Google DNS over HTTPS): a real email domain has MX (mail) records, or at least an address record
+  try {
+    for (const type of ['MX', 'A']) {
+      const r = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=${type}`, { headers:{ Accept:'application/dns-json' } });
+      if (!r.ok) return true;                               // lookup service down: don't block sign-up, the email link still verifies
+      const j = await r.json(); if (j.Status === 3) return false;          // NXDOMAIN: the domain does not exist
+      if ((j.Answer || []).length) return true;
+    }
+    return false;
+  } catch(_){ return true; }
+}
+async function checkSignup(email, pass){
+  const m = email.match(/^[a-z0-9._%+-]+@([a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,})$/i);
+  if (!m) return 'Enter a real email address, like name@gmail.com.';
+  const domain = m[1].toLowerCase();
+  if (THROWAWAY.test(domain)) return 'Please use your own email, not a temporary inbox.';
+  if (!pass || pass.length < 8 || !/[a-z]/i.test(pass) || !/\d/.test(pass)) return 'Use a password of at least 8 characters with letters and numbers.';
+  if (!(await domainTakesMail(domain))) return `"${esc(domain)}" can't receive email. Check the spelling of your email address.`;
+  return '';
+}
 function renderAccount(){
   const a = $('acct');
   if (!cloud.sb) { a.innerHTML = '<div class="note">Account service could not load. The app still works as a guest.</div>'; return; }
@@ -1446,15 +1469,24 @@ function renderAccount(){
       <div class="row" style="margin-top:8px"><button id="ac-in" style="flex:1">Sign in</button><button id="ac-up" style="flex:1">Create account</button></div>
       <div id="ac-msg" class="note" style="margin-top:6px"></div>`;
     const msg = (t, bad) => { $('ac-msg').innerHTML = t; $('ac-msg').className = bad ? 'warn' : 'note'; };
-    $('ac-in').onclick = async () => {
-      const { error } = await cloud.sb.auth.signInWithPassword({ email:$('ac-email').value.trim(), password:$('ac-pass').value });
-      if (error) msg(esc(error.message), true);
-    };
-    $('ac-up').onclick = async () => {
-      const { data, error } = await cloud.sb.auth.signUp({ email:$('ac-email').value.trim(), password:$('ac-pass').value, options:{ emailRedirectTo: location.origin } });
-      if (error) return msg(esc(error.message), true);
-      msg(data.session ? 'Account created. You are signed in.' : 'Account created. Check your email for the confirmation link, then sign in here.');
-    };
+    const resendBtn = email => { msg(`Please confirm your email first: open the link we sent to <b>${esc(email)}</b>. <button class="link" id="ac-resend">Resend link</button>`, true);
+      $('ac-resend').onclick = async () => { const { error } = await cloud.sb.auth.resend({ type:'signup', email, options:{ emailRedirectTo:location.origin } });
+        msg(error ? esc(error.message) : `New link sent to <b>${esc(email)}</b>. Check your inbox and spam folder.`, !!error); }; };
+    $('ac-in').onclick = async () => { const email = $('ac-email').value.trim().toLowerCase(), pass = $('ac-pass').value;
+      if (!email || !pass) return msg('Enter your email and password.', true);
+      const { error } = await cloud.sb.auth.signInWithPassword({ email, password:pass });
+      if (!error) return;
+      if (/not confirmed/i.test(error.message)) return resendBtn(email);
+      msg(/invalid login/i.test(error.message) ? 'Wrong email or password.' : esc(error.message), true); };
+    $('ac-up').onclick = async () => { const email = $('ac-email').value.trim().toLowerCase(), pass = $('ac-pass').value;
+      const bad = await checkSignup(email, pass); if (bad) return msg(bad, true);
+      $('ac-up').disabled = true; msg('Creating your account…');
+      const { data, error } = await cloud.sb.auth.signUp({ email, password:pass, options:{ emailRedirectTo:location.origin } });
+      $('ac-up').disabled = false;
+      if (error) return msg(/already registered/i.test(error.message) ? 'This email already has an account. Sign in instead.' : esc(error.message), true);
+      if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) return msg('This email already has an account. Sign in instead.', true);
+      if (data.session) return msg('Account created. You are signed in.');
+      msg(`Almost done: we sent a confirmation link to <b>${esc(email)}</b>. Open it to activate your account, then sign in.`); };
     return;
   }
   const p = cloud.profile || { handle:'…', points:0, reports_made:0, reports_removed:0 }, rk = rankOf(p.points);
