@@ -874,7 +874,7 @@ async function askAI(){
   try { const x = await fetch('/api/ai', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(data) }); const j = await x.json().catch(() => ({}));
     if (j.error === 'not_configured') throw new Error('AI is not switched on yet');
     if (!x.ok || !j.text) throw new Error(j.error || 'HTTP ' + x.status);
-    $('aiout').innerHTML = `<div class="aibox">${esc(j.text)}<div class="muted" style="margin-top:6px">AI advice (Google Gemini) · check before relying on it</div></div>`;
+    $('aiout').innerHTML = `<div class="aibox">${esc(j.text)}<div class="muted" style="margin-top:6px">AI advice (${esc(/^groq/.test(j.model || '') ? 'Groq · ' + j.model.slice(5) : /gemini/.test(j.model || '') ? 'Google Gemini' : j.model || 'AI')}) · check before relying on it</div></div>`;
   } catch(e){ $('aiout').innerHTML = `<div class="aibox">🤖 ${esc(e.message)}</div>`; }
 }
 

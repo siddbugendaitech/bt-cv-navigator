@@ -1,6 +1,9 @@
 // AI break advice. Sends the trip summary (route, stops, nearby places; no personal data) to an LLM.
-// Uses Google Gemini's FREE tier when GEMINI_API_KEY is set in Vercel (key from aistudio.google.com).
-// Optional: ANTHROPIC_API_KEY (paid) is used only if no Gemini key is set.
+// Providers, tried in this order (each one only if its key is set in Vercel):
+//   1. Groq free plan   GROQ_API_KEY    (console.groq.com, OpenAI-compatible, very fast)
+//   2. Google Gemini     GEMINI_API_KEY  (aistudio.google.com free tier)
+//   3. Anthropic Claude  ANTHROPIC_API_KEY (paid, optional)
+// If one fails (quota, outage, retired model) the next one is used, so the feature keeps working.
 const PROMPT = trip => 'You are an assistant for a US commercial truck driver. Using federal hours-of-service rules '
   + '(11 hours driving limit, 30-minute break after 8 hours of driving, 10 hours off duty before driving again), '
   + 'advise when and where to take breaks on this trip, which stop to sleep at if needed, and which nearby food, '
@@ -9,6 +12,29 @@ const PROMPT = trip => 'You are an assistant for a US commercial truck driver. U
   + 'usually stop, preferred meal times, whether they prefer sleeping at truck stops or rest areas). Fit the plan to those habits '
   + 'whenever the federal rules allow it, and say plainly when a habit would break a rule. Reply in at most 6 short bullet points, plain text.\n\n'
   + 'Trip data (JSON):\n' + JSON.stringify(trip).slice(0, 8000);
+
+async function groq(key, prompt){
+  // Free-plan models; the first that exists and answers wins (GROQ_MODEL overrides)
+  const models = [process.env.GROQ_MODEL, 'llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'].filter(Boolean);
+  let lastErr = 'no model';
+  for (const m of models) {
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + key, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: m, messages: [{ role: 'user', content: prompt }], max_completion_tokens: 900, temperature: 0.4 })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) {
+      const text = ((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '').trim();
+      if (text) return { text, model: 'groq:' + m };
+      lastErr = 'empty answer';
+    } else {
+      lastErr = (j.error && j.error.message) || 'HTTP ' + r.status;
+      if (r.status !== 404 && r.status !== 400) break;   // only try the next model if this one doesn't exist
+    }
+  }
+  throw new Error('Groq: ' + lastErr);
+}
 
 async function gemini(key, prompt){
   // "-latest" aliases follow Google's current free Flash models, so the code keeps working when model names change
@@ -30,7 +56,7 @@ async function gemini(key, prompt){
       if (r.status !== 404 && r.status !== 400) break;   // only try the next model if this one doesn't exist
     }
   }
-  throw new Error(lastErr);
+  throw new Error('Gemini: ' + lastErr);
 }
 
 async function claude(key, prompt){
@@ -40,20 +66,22 @@ async function claude(key, prompt){
     body: JSON.stringify({ model: process.env.AI_MODEL || 'claude-haiku-5-5', max_tokens: 500, messages: [{ role: 'user', content: prompt }] })
   });
   const j = await r.json();
-  if (!r.ok) throw new Error((j.error && j.error.message) || 'HTTP ' + r.status);
+  if (!r.ok) throw new Error('Claude: ' + ((j.error && j.error.message) || 'HTTP ' + r.status));
   return { text: (j.content || []).map(c => c.text || '').join('').trim(), model: 'claude' };
 }
 
 module.exports = async (req, res) => {
-  const gk = process.env.GEMINI_API_KEY, ak = process.env.ANTHROPIC_API_KEY;
-  if (!gk && !ak) { res.status(200).json({ error: 'not_configured' }); return; }
+  const providers = [[process.env.GROQ_API_KEY, groq], [process.env.GEMINI_API_KEY, gemini], [process.env.ANTHROPIC_API_KEY, claude]]
+    .filter(([k]) => k && k.trim()).map(([k, f]) => [k.trim(), f]);
+  if (!providers.length) { res.status(200).json({ error: 'not_configured' }); return; }
   if (req.method !== 'POST') { res.status(405).json({ error: 'Use POST' }); return; }
   let trip = req.body;
   try { if (typeof trip === 'string') trip = JSON.parse(trip); } catch (e) { res.status(400).json({ error: 'Bad JSON' }); return; }
-  try {
-    const out = gk ? await gemini(gk, PROMPT(trip)) : await claude(ak, PROMPT(trip));
-    res.status(200).json(out);
-  } catch (e) {
-    res.status(502).json({ error: 'AI request failed: ' + e.message });
+  if (!trip || typeof trip !== 'object') { res.status(400).json({ error: 'Send the trip as JSON' }); return; }
+  const errors = [];
+  for (const [key, fn] of providers) {
+    try { const out = await fn(key, PROMPT(trip)); res.status(200).json(out); return; }
+    catch (e) { errors.push(e.message); }
   }
+  res.status(502).json({ error: 'AI request failed. ' + errors.join(' | ') });
 };
