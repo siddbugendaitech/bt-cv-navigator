@@ -875,8 +875,9 @@ async function loadFuel(){
     after: () => items.forEach(x => pinM(x.lon, x.lat, x.truck ? '🚛' : '⛽', x.truck ? '#0F8A4C' : '#5B6270', `<b>${x.truck ? '🚛' : '⛽'} ${esc(x.name)}</b><br>${esc(x.addr)}${x.truck ? '<br>Truck stop' : '<br>Check diesel and truck access'}<br>${stopBtn(x)}`)) };
 }
 async function fuelPrices(){
-  const j = await fetch('/api/fuel').then(r => r.json()).catch(() => ({}));
-  if (j.error === 'not_configured' || !j.regions) return { html:'' };
+  const j = await fetch('/api/fuel').then(r => r.json()).catch(e => ({ error:'Could not reach the price service (' + e.message + ')' }));
+  if (j.error === 'not_configured') return { html:'<div class="muted" style="margin-bottom:6px">💲 Diesel prices are off: the server has no EIA key yet (add EIA_API_KEY in Vercel, then redeploy).</div>' };
+  if (!j.regions) return { html:`<div class="muted" style="margin-bottom:6px">💲 Diesel prices unavailable: ${esc(j.error || 'no data')}</div>` };
   const r = state.routes[state.sel], cum = cumKm(r.coords), total = cum[cum.length - 1], n = Math.min(12, Math.max(2, Math.ceil(total / 80)));
   const pts = await Promise.all(Array.from({ length:n + 1 }, async (_, i) => { const km = total * i / n, p = pointAt(r.coords, cum, km);
     try { const x = await (await fetch(`https://api.tomtom.com/search/2/reverseGeocode/${p[1].toFixed(5)},${p[0].toFixed(5)}.json?key=${TT}`)).json(); const a = x.addresses && x.addresses[0] && x.addresses[0].address; return { km, st:stCode(a && (a.countrySubdivision || a.countrySubdivisionName)) }; } catch(_){ return { km, st:'' }; } }));
