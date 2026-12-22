@@ -282,6 +282,7 @@
   </div>
   <div class="sec" id="trial"><h4>New features on trial</h4>
     <div class="tog"><span>Report details, sent after 3 seconds</span><input id="t-fQuick" type="checkbox"></div>
+    <div class="tog"><span>Alerts for my side of the road only</span><input id="t-fDir" type="checkbox"></div>
   </div>
   <div class="sec"><h4>Sound</h4>
     <div class="seg" id="soundSeg"><button data-s="all">🔊 All</button><button data-s="alerts">🔔 Alerts only</button><button data-s="mute">🔇 Mute</button></div>
@@ -1283,9 +1284,17 @@ window.removeMine = async id => {
   toast('🗑 Report removed. The 5 points it earned were taken back.', 'var(--green2)'); cloudLoad(); loadProfile();
 };
 const warned = new Set(), asked = new Set();
+// Same side of the road: the reporter was heading roughly the way the route goes there. Reports without a heading, and weather, count for everyone.
+function sameWay(r, coords, i){
+  if (!S.fDir || r.heading == null || r.type === 'weather') return true;
+  const d = Math.abs(bearingOf(coords[i - 1], coords[i]) - r.heading) % 360; return Math.min(d, 360 - d) <= 90;
+}
 function reportAlerts(p){
+  const here = projectOn(nav.coords, nav.cum, p).km;
   (state.reps || []).forEach(r => { const t = TYPES[r.type], km = Math.hypot((r.lon - p[0]) * 111.32 * Math.cos(p[1] * Math.PI / 180), (r.lat - p[1]) * 110.57);
-    if (km <= 1.6 && !warned.has(r.id) && projectOn(nav.coords, null, [r.lon, r.lat]).off <= .1) { warned.add(r.id);
+    const rp = km <= 1.6 ? projectOn(nav.coords, nav.cum, [r.lon, r.lat]) : null;
+    if (rp && !sameWay(r, nav.coords, rp.i)) return;
+    if (rp && !warned.has(r.id) && rp.off <= .1 && rp.km > here - .05) { warned.add(r.id);
       toast(`${t.icon} ${esc(repName(r))} reported ahead · ${(km / 1.609).toFixed(1)} mi${r.cloud ? `<br><span style="font-weight:400;font-size:13px">${r.confirmed ? 'confirmed' : 'unconfirmed'} · ${esc(r.by || 'a driver')}</span>` : ''}`, t.color); speak(repName(r) + ' reported ahead.'); }
     if (r.cloud && !r.mine && cloud.user && km <= .15 && !asked.has(r.id) && !cloud.voted[r.cid]) { asked.add(r.id);
       toast(`${t.icon} ${t.label}: still there?<div><button onclick="vote('${r.id}',true)">👍 Still there</button><button onclick="vote('${r.id}',false)">👎 Not there</button></div>`, t.color, 9000); } });
