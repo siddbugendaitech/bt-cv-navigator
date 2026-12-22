@@ -138,15 +138,13 @@
   #repgrid button b{font-size:28px}
   @media (min-width:900px){#repsheet{left:auto;right:16px;bottom:16px;width:420px;border-radius:16px}}
 
-  #repsheet.ask #repgrid,#repsheet.ask #sayit{display:none}
+  #repsheet.ask #repgrid{display:none}
   #repopts{padding-top:14px}#repopts #ro-ic{font-size:26px}#repopts h3{margin:0}
   #ro-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:14px 0}
   #ro-list button{background:var(--card2);border:2px solid var(--line);border-radius:14px;min-height:58px;font-weight:700;font-size:16px}
   #ro-send{position:relative;overflow:hidden}#ro-send i{position:absolute;inset:0;background:rgba(255,255,255,.22);transform-origin:left;transform:scaleX(0)}
   #ro-send.run i{transform:scaleX(1);transition:transform 3s linear}#ro-send span{position:relative}
   #ro-no{width:100%;margin-top:8px;background:var(--card2)}
-
-  #sayit{width:100%;margin-top:12px;background:var(--blue);color:#fff;font-size:17px;min-height:54px}#sayit.hear{background:var(--red)}
 
   /* navigation mode */
   body.nav #top,body.nav #sheet,body.nav #trafbtn,body.nav #setbtn,body.nav #locbtn{display:none}
@@ -272,7 +270,6 @@
 <div id="repsheet">
   <div class="row" style="justify-content:space-between"><h3 style="margin:0">What do you see?</h3><button id="repclose" style="font-size:22px;color:var(--mute)">✕</button></div>
   <div class="muted">Reported where you are now. <span id="repmode"></span></div>
-  <button id="sayit" class="btn2" hidden>🎙️ Say what you see</button>
   <div id="repgrid"></div>
   <div id="repopts" hidden><div class="row"><b id="ro-ic"></b><h3 id="ro-t"></h3></div><div id="ro-list"></div><button id="ro-send" class="bigbtn"><i></i><span></span></button><button id="ro-no" class="btn2">Cancel</button></div>
 </div>
@@ -319,7 +316,6 @@
     <div class="tog"><span>Alerts for my side of the road only</span><input id="t-fDir" type="checkbox"></div>
     <div class="tog"><span>Route around confirmed road closures</span><input id="t-fClose" type="checkbox"></div>
     <div class="tog"><span>Keep reports made without signal and send them later</span><input id="t-fQueue" type="checkbox"></div>
-    <div class="tog"><span>Report by voice</span><input id="t-fVoice" type="checkbox"></div>
   </div>
   <div class="sec"><h4>Sound</h4>
     <div class="seg" id="soundSeg"><button data-s="all">🔊 All</button><button data-s="alerts">🔔 Alerts only</button><button data-s="mute">🔇 Mute</button></div>
@@ -402,7 +398,7 @@ function toast(msg, col, ms){ const t = $('toast'); t.innerHTML = msg; t.style.b
 // ---------- settings (saved on this device) ----------
 const DEF = { mode:'truck', hft:13, hin:6, wt:80000, len:72, wid:8.5, haz:false, toll:false, hwy:false, hosh:11, hosm:0,
   hbHours:10, hbEvery:3, hbLen:15, hbSleep:'Truck stops', hbMeals:'8 AM, 1 PM, 7 PM', eiaKey:'', sound:'all', sat:false, traffic:true,
-  fQuick:true, fDir:true, fClose:true, fQueue:true, fVoice:true };
+  fQuick:true, fDir:true, fClose:true, fQueue:true };
 let S = { ...DEF };
 try { S = { ...DEF, ...JSON.parse(localStorage.getItem('btnav_settings') || '{}') }; } catch(_){}
 const saveS = () => { try { localStorage.setItem('btnav_settings', JSON.stringify(S)); } catch(_){} };
@@ -1408,7 +1404,7 @@ try { if (window.supabase) cloud.sb = window.supabase.createClient(SB_URL, SB_KE
 const localReps = () => { try { return JSON.parse(localStorage.getItem('btnav_reports') || '[]').filter(r => r.expires > Date.now()); } catch(_){ return []; } };
 const saveLocal = r => { try { localStorage.setItem('btnav_reports', JSON.stringify(r)); } catch(_){} };
 Object.entries(TYPES).forEach(([k, t]) => { const b = document.createElement('button'); b.innerHTML = `<b style="background-color:${t.deep || t.color}">${t.icon}</b>${t.label}`; b.onclick = () => S.fQuick ? askDetail(k) : (closeRep(), reportHere(k)); $('repgrid').appendChild(b); });
-$('reportfab').onclick = () => { closeRep(); $('sayit').hidden = !(Rec && S.fVoice); $('repmode').innerHTML = cloud.user ? 'Shared live with all drivers.' : cloud.ok ? '<span style="color:var(--amber)">Saved on this device only.</span> <button class="link" onclick="openAccount()">Sign in to share</button>' : ''; $('repsheet').classList.add('open'); };
+$('reportfab').onclick = () => { closeRep(); $('repmode').innerHTML = cloud.user ? 'Shared live with all drivers.' : cloud.ok ? '<span style="color:var(--amber)">Saved on this device only.</span> <button class="link" onclick="openAccount()">Sign in to share</button>' : ''; $('repsheet').classList.add('open'); };
 // Waze-style second step: pick a detail, or do nothing and it sends by itself after 3 seconds.
 const SUBS = { police:['Visible','Hidden','Other side'], dot:['Checking trucks','Other side'], crash:['Minor','Major','Other side'], traffic:['Slow','Heavy','Standstill'],
   hazard:['On the road','On the shoulder','Other side'], weather:['Wind','Ice','Fog'], closure:['All lanes','One direction'] };
@@ -1433,22 +1429,6 @@ async function sendReport(type, me, detail, heading){
     if (!x.error || !/could not find the function|schema cache/i.test(x.error.message)) return x; cloud.v2 = false; }
   return cloud.sb.rpc('submit_report', base);
 }
-// Report by voice: "police hidden", "scale is closed", "accident on the other side"
-const SAID = [['weigh_closed',/(scale|weigh).*(closed|shut)/],['weigh_open',/(scale|weigh)/],['closure',/(road|street|bridge|highway|exit|lanes?) (is |are )?(closed|blocked|shut)|closure/],['dot',/\bd\.? ?o\.? ?t\b|inspection/],['police',/police|cop\b|cops|trooper|officer|smokey/],
-  ['crash',/crash|accident|wreck|collision/],['parking',/parking|lot is full/],['weather',/wind|\bice\b|icy|snow|fog/],['traffic',/traffic|jam|backed up|standstill|slow/],['hazard',/hazard|debris|pothole|object|animal|deer|tire|stalled/]];
-function parseSaid(t){ t = String(t).toLowerCase(); const m = SAID.find(x => x[1].test(t)); if (!m) return null; const type = m[0];
-  const words = { 'Other side':/other side|opposite/, Hidden:/hidden|hiding/, Major:/major|bad|serious/, Minor:/minor|small/, Standstill:/standstill|stopped/, Heavy:/heavy/, 'On the shoulder':/shoulder/, Ice:/\bice\b|icy|snow/, Wind:/wind/, Fog:/fog/ };
-  return { type, detail:Object.keys(words).find(d => (SUBS[type] || []).includes(d) && words[d].test(t)) || '' }; }   // "other side" is checked first: it decides who gets the alert
-const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-$('sayit').onclick = () => {
-  const rec = new Rec(); rec.lang = 'en-US'; rec.maxAlternatives = 3; $('sayit').classList.add('hear'); $('sayit').textContent = '🎙️ Listening…';
-  const end = () => { $('sayit').classList.remove('hear'); $('sayit').textContent = '🎙️ Say what you see'; };
-  rec.onresult = async e => { const alts = [...e.results[0]].map(x => x.transcript), p = alts.map(parseSaid).find(Boolean);
-    if (!p) return toast(`I heard “${esc(alts[0])}”. Try “police”, “crash” or “scale closed”.`, 'var(--amber)', 5000);
-    const at = await hereNow(), heading = headingNow(); closeRep(); reportHere(p.type, at ? { at, heading, detail:p.detail } : { detail:p.detail }); };
-  rec.onerror = e => toast(e.error === 'not-allowed' ? 'Allow the microphone to report by voice.' : 'I did not catch that. Try again, or tap a button.', 'var(--amber)'); rec.onend = end;
-  try { speechSynthesis.cancel(); } catch(_){} try { rec.start(); } catch(_){ end(); }
-};
 $('repclose').onclick = closeRep;
 async function hereNow(){ if (nav.on && nav.last) return { lat:nav.last[1], lon:nav.last[0] }; return myPosOnce(); }
 // No signal: keep the report on the phone, then send it with the place it was made. Too old to be useful = not sent.
