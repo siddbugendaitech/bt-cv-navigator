@@ -55,6 +55,11 @@
   #reportfab{position:fixed;left:12px;bottom:calc(var(--sheetH,140px) + 14px);z-index:16;width:60px;height:60px;border-radius:50%;background:var(--orange);font-size:26px;box-shadow:0 6px 20px rgba(0,0,0,.5)}
   #recenter{display:none;position:fixed;right:12px;bottom:calc(var(--sheetH,140px) + 14px);z-index:16;background:var(--card);border-radius:24px;padding:12px 16px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.5)}
 
+  .ico{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  #searchrow .ico{color:var(--mute);width:21px}
+  #fabs .roundbtn{border:1px solid var(--line)}#fabs .roundbtn.on{background:var(--ink);color:var(--bg)}
+  #fabs .roundbtn:active,#reportfab:active,.bigbtn:active{transform:scale(.95)}
+
   /* bottom sheet */
   #sheet{position:fixed;left:0;right:0;bottom:0;z-index:18;background:var(--bg);border-radius:20px 20px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.5);max-height:72vh;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom);transition:max-height .25s}
   #sheet.min{max-height:140px}
@@ -209,7 +214,7 @@
 
 <div id="top">
   <div id="searchbox">
-    <div id="searchrow"><span aria-hidden="true">🔍</span><input id="q" name="destination" aria-label="Destination" placeholder="Where to?" autocomplete="off" enterkeyhint="search"><button id="qclear" aria-label="Clear">✕</button></div>
+    <div id="searchrow"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="q" name="destination" aria-label="Destination" placeholder="Where to?" autocomplete="off" enterkeyhint="search"><button id="qclear" aria-label="Clear">✕</button></div>
     <div id="fromrow" class="row"><span class="muted">From</span><input id="from" name="start" aria-label="Start" placeholder="My location" autocomplete="off"></div>
     <div id="qres"></div>
   </div>
@@ -217,10 +222,10 @@
 </div>
 
 <div id="fabs">
-  <button class="roundbtn" id="satbtn" title="Satellite view" aria-label="Satellite view">🛰️</button>
-  <button class="roundbtn" id="trafbtn" title="Live traffic" aria-label="Live traffic">🚦</button>
-  <button class="roundbtn" id="setbtn" title="Settings" aria-label="Settings">⚙️</button>
-  <button class="roundbtn" id="locbtn" title="My location" aria-label="My location">📍</button>
+  <button class="roundbtn" id="satbtn" title="Satellite view" aria-label="Satellite view"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5M3 17l9 5 9-5"/></svg></button>
+  <button class="roundbtn" id="trafbtn" title="Live traffic" aria-label="Live traffic"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="5"/><circle cx="12" cy="7.5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="12" cy="16.5" r="1.3"/></svg></button>
+  <button class="roundbtn" id="setbtn" title="Settings" aria-label="Settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button>
+  <button class="roundbtn" id="locbtn" title="My location" aria-label="My location"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/></svg></button>
 </div>
 
 <button id="reportfab" aria-label="Report">📣</button>
@@ -368,7 +373,7 @@ function setBase(){
   const src = map.getSource('base'); if (!src || !TT) return;
   src.setTiles([tileUrl()]);
   if (map.getLayer('hyb')) map.setLayoutProperty('hyb', 'visibility', S.sat ? 'visible' : 'none');
-  $('satbtn').textContent = S.sat ? '🗺️' : '🛰️';
+  $('satbtn').classList.toggle('on', S.sat);
 }
 map.on('load', async () => {
   await keyReady;
