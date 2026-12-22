@@ -152,7 +152,17 @@
   #navtop{display:none;position:fixed;top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;z-index:30;background:var(--sign);border-radius:14px;padding:12px 14px;box-shadow:0 0 0 3px var(--sign),inset 0 0 0 3px #F3F5F0,0 8px 22px rgba(0,0,0,.55)}
   body.nav #navtop{display:block}
   #navtop .r1{display:flex;align-items:center;gap:12px}
-  #navicon{font-size:38px;width:48px;text-align:center}
+  #navicon{width:58px;height:58px;flex:none}.arw{width:100%;height:100%;fill:none;stroke:#fff;stroke-width:6;stroke-linecap:round;stroke-linejoin:round;display:block}
+  #navtop{cursor:pointer}#navtags,.tg{display:flex;flex-direction:column;gap:5px;align-items:flex-end;align-self:flex-start;flex:none}
+  .toll,.exit{font-weight:900;font-size:13px;line-height:1;padding:6px 8px;border-radius:5px;white-space:nowrap}.toll{background:#FFD24D;color:#111}.exit{background:#0F8A4C;color:#fff;box-shadow:inset 0 0 0 1.5px #fff}
+  #navmsg,.rl{display:flex;align-items:center;gap:8px;min-width:0;margin-top:4px}.rw{min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  #navmsg .sh,.rl .sh{margin:0;flex:none;zoom:1.45}
+  #ahead{display:none;position:fixed;inset:0;z-index:44;background:var(--bg);flex-direction:column;padding:calc(10px + env(safe-area-inset-top)) 0 env(safe-area-inset-bottom)}#ahead.open{display:flex}
+  .an{display:flex;align-items:center;gap:18px;padding:14px 18px}.an>.arw{width:52px;height:52px;flex:none}.an>div:nth-child(2){flex:1;min-width:0}.an b{font-size:23px;font-weight:900;line-height:1.1}.an .rl{font-size:18px;font-weight:700;color:#7FC4FF}
+  .an .ri{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font-size:26px;flex:none}
+  #aheadtabs{margin:4px 18px 12px}#aheadtabs button{min-height:44px;font-size:15px;font-weight:700}#aheadlist{flex:1;overflow-y:auto;overscroll-behavior:contain}#aheadlist .an:nth-child(odd){background:var(--card)}#aheadlist p{padding:20px 18px;color:var(--mute)}
+  #aheadclose{min-height:62px;font-weight:800;font-size:18px;border-top:1px solid var(--line)}
+  @media (min-width:900px){#ahead{right:auto;width:440px}}
   #navdist{font-size:30px;font-weight:900;line-height:1.05}
   #navmsg{font-size:17px;font-weight:700;text-wrap:balance}
   #navlanes{display:flex;gap:4px;margin-top:8px}
@@ -205,6 +215,9 @@
   .sh{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;font-weight:900;font-size:12px;line-height:1;margin:4px 4px 0 0;height:24px}
   .sh.i{width:26px;color:#fff;background:var(--shield);clip-path:path("M0 3 Q6 0 13 3 Q20 0 26 3 L26 12 Q26 21 13 24 Q0 21 0 12 Z");padding-top:3px}
   .sh.us{width:26px;color:#000;background:#fff;clip-path:path("M2 0 L24 0 Q26 4 25 9 Q24 18 13 24 Q2 18 1 9 Q0 4 2 0 Z")}
+  .sh.rd{min-width:25px;height:25px;border-radius:50%;background:#fff;color:#000;box-shadow:inset 0 0 0 1.5px #000,0 0 0 1px #fff}.sh.w3{font-size:10px;letter-spacing:-.3px}
+  .sh.cr{width:26px;height:25px;background:#1F3F94;color:#FFD84A;clip-path:polygon(50% 0,100% 28%,86% 100%,14% 100%,0 28%);padding-top:4px;font-size:10px}
+  .sh.nm{padding:0 7px;border-radius:12px;font-size:11px}.sh.gsp{background:#0B6B3A;color:#FFD84A;box-shadow:inset 0 0 0 1.5px #FFD84A}.sh.tpk{background:#0B6B3A;color:#fff;box-shadow:inset 0 0 0 1.5px #fff}
   .sh.o{padding:0 7px;border-radius:5px;background:#fff;color:#000;height:22px}
   .truckicon{width:30px;height:54px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))}
 </style>
@@ -237,7 +250,8 @@
 </div>
 
 <!-- navigation -->
-<div id="navtop"><div class="r1"><div id="navicon">⬆️</div><div style="flex:1;min-width:0"><div id="navdist">—</div><div id="navmsg">Starting…</div></div></div><div id="navlanes"></div><div id="navthen"></div></div>
+<div id="navtop" role="button" tabindex="0" aria-label="Show next turns"><div class="r1"><div id="navicon">⬆️</div><div style="flex:1;min-width:0"><div id="navdist">—</div><div id="navmsg">Starting…</div></div><div id="navtags"></div></div><div id="navlanes"></div><div id="navthen"></div></div>
+<div id="ahead" role="dialog" aria-label="Ahead on this trip"><div id="aheadnow"></div><div id="aheadtabs" class="seg"><button data-a="turns">Next turns</button><button data-a="reports">Reports ahead</button></div><div id="aheadlist"></div><button id="aheadclose">Close</button></div>
 <div id="speedbox"><div id="speed"><b>–</b>mph</div><div id="limit">SPEED<br>LIMIT<b>–</b></div></div>
 <div id="roadpill"></div>
 <div id="navbot"><button id="soundbtn" aria-label="Sound: all, alerts only or mute">🔊</button><div class="eta"><div id="navEta">--:--</div><div id="navrem">—</div></div><button id="navexit">Exit</button></div>
@@ -542,7 +556,7 @@ async function route(a, b, withIns, alts, avoidRects){
   const params = truckParams();
   const qs = new URLSearchParams({ key:TT, routeType:'fastest', traffic:'true', ...params, ...(withIns ? { instructionsType:'text', language:'en-US' } : {}) });
   const ext = withIns && extOk;
-  if (ext) { qs.append('sectionType', 'lanes'); qs.append('sectionType', 'speedLimit'); }
+  if (ext) { qs.append('sectionType', 'lanes'); qs.append('sectionType', 'speedLimit'); qs.append('sectionType', 'tollRoad'); }
   if (alts && !state.via.length) qs.set('maxAlternatives', String(alts));
   if (params.travelMode !== 'pedestrian') { if (S.toll) qs.append('avoid', 'tollRoads'); if (S.hwy) qs.append('avoid', 'motorways'); }
   const locs = [a, ...state.via, b].map(p => `${(+p.lat).toFixed(6)},${(+p.lon).toFixed(6)}`).join(':');
@@ -557,18 +571,42 @@ async function route(a, b, withIns, alts, avoidRects){
 }
 function parseRoute(rt){
   const coords = rt.legs.flatMap(l => l.points.map(p => [p.longitude, p.latitude]));
-  const ins = ((rt.guidance && rt.guidance.instructions) || []).map(i => ({ off:i.routeOffsetInMeters, msg:i.message || '', man:i.maneuver || '', street:i.street || '', pi:i.pointIndex, nums:i.roadNumbers || [] }));
+  const ins = ((rt.guidance && rt.guidance.instructions) || []).map(i => ({ off:i.routeOffsetInMeters, msg:i.message || '', man:i.maneuver || '', street:i.street || '', pi:i.pointIndex, nums:i.roadNumbers || [], exit:i.exitNumber || '', sign:i.signpostText || '' }));
   const secs = rt.sections || [];
   const lanes = secs.filter(x => x.sectionType === 'LANES' && x.lanes && x.lanes.length).map(x => ({ s:x.startPointIndex, e:x.endPointIndex, lanes:x.lanes }));
   const limits = secs.filter(x => x.sectionType === 'SPEED_LIMIT' && x.maxSpeedLimitInKmh).map(x => ({ s:x.startPointIndex, e:x.endPointIndex, kmh:x.maxSpeedLimitInKmh }));
+  const tolls = secs.filter(x => /^TOLL/.test(x.sectionType)).map(x => [x.startPointIndex, x.endPointIndex]);
+  ins.forEach(i => { i.toll = i.pi != null && tolls.some(t => Math.abs(t[0] - i.pi) <= 3); });   // this turn takes you onto a toll road
   const roads = new Set(); ins.forEach(i => [i.street, ...i.nums].forEach(x => roadTokens(x).forEach(t => roads.add(t))));
   // "via": the road numbers used for the longest stretches
   const len = {}; ins.forEach((i, k) => { const n = (i.nums && i.nums[0]) || ''; const next = ins[k + 1]; if (n && next) len[n] = (len[n] || 0) + (next.off - i.off); });
   const via = Object.entries(len).sort((x, y) => y[1] - x[1]).slice(0, 2).map(x => x[0]);
   return { coords, meters:rt.summary.lengthInMeters, secs:rt.summary.travelTimeInSeconds, delay:rt.summary.trafficDelayInSeconds || 0, ins, lanes, limits, roads, via };
 }
-function shield(n){ n = String(n).replace(/\s+[NSEW]B?$/i, '').replace(/County (Hwy|Road|Rd|Route)-?\s*/i, 'CR '); const m = String(n).toUpperCase().replace(/\s+/g, '-').match(/^(I|US|[A-Z]{2})-?(\d+[A-Z]?)$/);
-  if (!m) return `<span class="sh o">${esc(n)}</span>`; return `<span class="sh ${m[1] === 'I' ? 'i' : m[1] === 'US' ? 'us' : 'o'}" title="${esc(n)}">${m[1] === 'I' || m[1] === 'US' ? esc(m[2]) : esc(m[1] + ' ' + m[2])}</span>`; }
+// Road signs. NJ, DE, IA, KY and MS use a round state sign; parkways and turnpikes get our own badge.
+const ROUND = /^(NJ|DE|IA|KY|MS)$/;
+const NAMED = [[/garden state p(ar)?kwa?y/i, 'GSP', 'gsp', 'Garden State Parkway'], [/(new jersey|n\.? ?j\.?) (turnpike|tpke)/i, 'NJTP', 'tpk', 'New Jersey Turnpike'], [/(pennsylvania|penna|pa) (turnpike|tpke)/i, 'PATP', 'tpk', 'Pennsylvania Turnpike'], [/atlantic city exp/i, 'ACX', 'tpk', 'Atlantic City Expressway']];
+function shield(n){ n = String(n).replace(/\s+[NSEW]B?$/i, '').replace(/County (Hwy|Road|Rd|Route)-?\s*/i, 'CR ');
+  const nm = NAMED.find(x => x[0].test(n)); if (nm) return `<span class="sh nm ${nm[2]}" title="${nm[3]}">${nm[1]}</span>`;
+  const m = n.toUpperCase().replace(/\s+/g, '-').match(/^(I|US|[A-Z]{2})-?(\d+[A-Z]?)$/);
+  if (!m) return `<span class="sh o">${esc(n)}</span>`;
+  const k = m[1] === 'I' ? 'i' : m[1] === 'US' ? 'us' : m[1] === 'CR' ? 'cr' : ROUND.test(m[1]) ? 'rd' : 'o';
+  return `<span class="sh ${k}${m[2].length > 2 ? ' w3' : ''}" title="${esc(n)}">${k === 'o' ? esc(m[1] + ' ' + m[2]) : esc(m[2])}</span>`; }
+const HEAD = { N:'North', S:'South', E:'East', W:'West' };
+// One turn as signs + words: up to 2 shields, then the direction, sign text or street name
+function roadLine(i){
+  const all = [i.street, i.sign, ...(i.nums || [])].join(' | '), nm = NAMED.find(x => x[0].test(all)), nums = (i.nums || []).filter(x => !NAMED.some(y => y[0].test(x)));
+  const seen = new Set(), signs = (nm ? [nm[3]] : []).concat(nums).map(shield).filter(x => !seen.has(x) && seen.add(x)).slice(0, 2);
+  const d = (i.nums || []).map(x => (String(x).match(/\s([NSEW])B?$/i) || [])[1]).find(Boolean) || ((i.msg || '').match(/\b(North|South|East|West)\b/) || [])[1];
+  const plain = i.street && !(nm && nm[0].test(i.street)) && !/^([A-Z]{1,2})[- ]?\d+[A-Z]?(\s+[NSEW]B?)?$/i.test(i.street) ? i.street : '';
+  const words = /^ARRIVE/.test(i.man) ? 'Arrive' : (d && signs.length ? HEAD[d[0].toUpperCase()] : '') || String(i.sign || '').split(/[,;]/).slice(0, 2).join(' / ') || plain || (signs.length ? '' : i.msg || 'Continue');
+  return `${signs.join('')}<span class="rw">${esc(words)}</span>`; }
+const turnTags = i => (i.toll ? '<span class="toll">TOLL</span>' : '') + (i.exit ? `<span class="exit">EXIT ${esc(i.exit)}</span>` : '');
+// Turn arrows drawn as signs; the faded stem shows the road you are leaving
+const ARROW = (() => { const w = (b, f) => `<svg class="arw" viewBox="0 0 48 48" aria-hidden="true">${f ? `<path d="${f}" opacity=".35"/>` : ''}${b}</svg>`, L = x => `<g transform="matrix(-1 0 0 1 48 0)">${x}</g>`, p = d => `<path d="${d}"/>`;
+  const right = p('M14 42V24q0-8 8-8h16M30 7l9 9-9 9'), slight = p('M17 42V29q0-3 2-5L35 8M23 7h13v13'), sharp = p('M14 42V10l20 22M35 19v14H21'), stem = 'M17 24V6', ut = p('M34 42V18q0-10-10-10T14 18v14M6 24l8 9 8-9');
+  return { right:w(right), left:w(L(right)), sr:w(slight, stem), sl:w(L(slight), 'M31 24V6'), hr:w(sharp), hl:w(L(sharp)), st:w(p('M24 42V8M13 18 24 7l11 11')), ut:w(ut), rb:w('<circle cx="24" cy="20" r="9"/>' + p('M24 43V29M31 14l9-8M31 6h9v9')), end:w(p('M13 43V6h24l-6 8 6 8H13')) }; })();
+const arrow = man => ARROW[/^ARRIVE/.test(man) ? 'end' : /UTURN/.test(man) ? 'ut' : /^ROUNDABOUT/.test(man) ? 'rb' : man === 'TURN_LEFT' ? 'left' : man === 'TURN_RIGHT' ? 'right' : man === 'SHARP_LEFT' ? 'hl' : man === 'SHARP_RIGHT' ? 'hr' : /LEFT/.test(man) ? 'sl' : /RIGHT|RAMP|ENTER_|EXIT/.test(man) ? 'sr' : 'st'];
 let endMarkers = [];
 function endMarker(p, color){ const el = document.createElement('div'); el.className = 'end'; el.style.background = color; return new maplibregl.Marker({ element:el }).setLngLat([p.lon, p.lat]).addTo(map); }
 async function myPosOnce(){
@@ -1158,7 +1196,7 @@ async function navStart(src){
     return;
   }
   if (!navigator.geolocation) { toast('No GPS on this device', 'var(--red)'); return navExit(); }
-  $('navmsg').textContent = 'Finding your location…';
+  nav.card = ''; $('navmsg').textContent = 'Finding your location…';
   nav.watch = navigator.geolocation.watchPosition(pos => {
     const c = pos.coords, p = [c.longitude, c.latitude];
     if (!nav.lastFix) { const pr = projectOn(nav.coords, nav.cum, p);
@@ -1191,7 +1229,9 @@ function navUpdate(p, heading, speed){
   if (ins.pi != null && dist <= 1500) { const at = (nav.route.lanes || []).filter(x => x.s <= ins.pi + 1 && x.e >= ins.pi - 1); ls = at[0] || null; }
   $('navlanes').innerHTML = ls ? ls.lanes.map(l => `<span class="${l.follow ? 'go' : ''}">${LANE[l.follow || (l.directions && l.directions[0]) || 'STRAIGHT'] || '↑'}</span>`).join('') : '';
   const arrive = /^ARRIVE/.test(ins.man) || k === nav.ins.length - 1;
-  $('navicon').textContent = MAN[ins.man] || '⬆️'; $('navdist').textContent = fmtD(dist); $('navmsg').textContent = ins.msg || (arrive ? 'Arrive at your destination' : 'Continue');
+  const card = arrow(arrive ? 'ARRIVE' : ins.man) + roadLine(ins) + turnTags(ins);
+  if (nav.card !== card) { nav.card = card; $('navicon').innerHTML = arrow(arrive ? 'ARRIVE' : ins.man); $('navmsg').innerHTML = roadLine(ins); $('navtags').innerHTML = turnTags(ins); }
+  $('navdist').textContent = fmtD(dist); nav.k = k; nav.toNext = dist; nav.here = pr.km; if ($('ahead').classList.contains('open')) drawAhead();
   const nb = nav.br.find(x => x.km > pr.km - .02 && x.km - pr.km < 3.2), nx = nav.ins[k + 1];
   $('navthen').textContent = nb ? `🌉 ${nb.maybe ? 'POSSIBLE LOW BRIDGE' : nb.level === 'red' ? 'LOW BRIDGE' : 'Tight bridge'} ${ftin(nb.clr)} in ${fmtD((nb.km - pr.km) * 1000)}` : nx && nx.off - ins.off < 400 ? 'Then ' + (MAN[nx.man] || '⬆️') + ' ' + (nx.street || lc(nx.msg)) : '';
   if (nb && !nav.spoken['br' + nb.km]) { nav.spoken['br' + nb.km] = 1; speak(`${nb.maybe ? 'Caution. Possible low bridge' : nb.level === 'red' ? 'Warning. Low bridge' : 'Tight bridge'} ahead, ${ftin(nb.clr).replace('′', ' feet ').replace('″', ' inches')}.`); }
@@ -1214,7 +1254,7 @@ async function recheckBridges(){
   else if (best.br.unchecked) toast('🌉 Some bridges on the new route could not be checked. Watch the signs.', 'var(--amber)', 7000);
 }
 async function navReroute(p, why){
-  nav.busy = true; nav.lastReroute = Date.now(); $('navmsg').textContent = 'Rerouting…'; speak(why || 'Rerouting.');
+  nav.busy = true; nav.lastReroute = Date.now(); nav.card = ''; $('navmsg').textContent = 'Rerouting…'; speak(why || 'Rerouting.');
   let ok = false;
   try { const a = { lat:p[1], lon:p[0], label:'My location' }, [r] = await route(a, state.dest, true, 0);
     if (nav.on) { state.a = a; state.routes = [r]; state.sel = 0; state.tabCache = {}; state.scales = null; state.stops = null; state.avoidTried = false; nav.demoKm = 0; navLoad(r); ok = true; }
@@ -1224,7 +1264,7 @@ async function navReroute(p, why){
   return ok;
 }
 function navExit(){
-  if (!nav.on) return; nav.on = false;
+  if (!nav.on) return; nav.on = false; nav.card = ''; $('ahead').classList.remove('open');
   if (nav.watch != null) { navigator.geolocation.clearWatch(nav.watch); nav.watch = null; }
   clearInterval(nav.timer); try { speechSynthesis.cancel(); } catch(_){}
   if (nav.wake) { nav.wake.release().catch(() => {}); nav.wake = null; }
@@ -1234,6 +1274,21 @@ function navExit(){
   if (state.routes.length) { routeFirst = true; drawRoutes(true); routeSheet(); drawBridgeWarnings(); } else homeSheet();
 }
 $('navexit').onclick = navExit;
+// Tap the green sign: every turn left on the trip, or driver reports still ahead
+let aheadTab = 'turns', aheadKey = '';
+function drawAhead(){
+  const near = `<div class="an">${$('navicon').innerHTML}<div><b>${fmtD(nav.toNext || 0)}</b><div class="rl">${$('navmsg').innerHTML}</div></div></div>`;
+  $('aheadnow').innerHTML = near;
+  const reps = aheadTab === 'reports' ? (state.reps || []).map(r => ({ r, pr:projectOn(nav.coords, nav.cum, [r.lon, r.lat]) })).filter(x => x.pr.off <= .1 && x.pr.km > nav.here && sameWay(x.r, nav.coords, x.pr.i)).sort((a, b) => a.pr.km - b.pr.km) : [];
+  const key = aheadTab + nav.k + nav.coords.length + '|' + reps.map(x => x.r.id + fmtD((x.pr.km - nav.here) * 1000)).join(); if (key === aheadKey) return; aheadKey = key;
+  document.querySelectorAll('#aheadtabs button').forEach(b => b.classList.toggle('on', b.dataset.a === aheadTab));
+  $('aheadlist').innerHTML = aheadTab === 'turns'
+    ? nav.ins.slice(nav.k + 1).map((i, n) => `<div class="an">${arrow(i.man)}<div><b>${fmtD(i.off - nav.ins[nav.k + n].off)}</b><div class="rl">${roadLine(i)}</div></div><div class="tg">${turnTags(i)}</div></div>`).join('') || '<p>This is the last turn.</p>'
+    : reps.map(x => `<div class="an"><span class="ri" style="background:${TYPES[x.r.type].color}">${TYPES[x.r.type].icon}</span><div><b>${fmtD((x.pr.km - nav.here) * 1000)}</b><div class="rl"><span class="rw">${esc(repName(x.r))}${x.r.cloud && !x.r.confirmed ? ', unconfirmed' : ''}</span></div></div></div>`).join('') || '<p>No driver reports ahead on this route.</p>';
+}
+$('navtop').onclick = () => { if (!nav.on || nav.k == null) return; aheadKey = ''; drawAhead(); $('ahead').classList.add('open'); $('aheadlist').scrollTop = 0; };
+$('aheadclose').onclick = () => $('ahead').classList.remove('open');
+document.querySelectorAll('#aheadtabs button').forEach(b => b.onclick = () => { aheadTab = b.dataset.a; drawAhead(); $('aheadlist').scrollTop = 0; });
 
 // ---------- driver reports (shared, Waze-style) ----------
 const TYPES = { police:{ label:'Police', icon:'🚓', color:'#2F8CFF', ttl:30 }, dot:{ label:'DOT inspection', icon:'👮', color:'#2F8CFF', ttl:30 }, traffic:{ label:'Traffic jam', icon:'🚦', color:'#FF8A3D', ttl:30 },
