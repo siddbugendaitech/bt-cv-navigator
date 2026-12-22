@@ -138,7 +138,7 @@
   @media (min-width:900px){#repsheet{left:auto;right:16px;bottom:16px;width:420px;border-radius:16px}}
 
   #repsheet.ask #repgrid,#repsheet.ask #sayit{display:none}
-  #repopts #ro-ic{font-size:34px}#repopts h3{margin:0}
+  #repopts{padding-top:14px}#repopts #ro-ic{font-size:26px}#repopts h3{margin:0}
   #ro-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:14px 0}
   #ro-list button{background:var(--card2);border:2px solid var(--line);border-radius:14px;min-height:58px;font-weight:700;font-size:16px}
   #ro-send{position:relative;overflow:hidden}#ro-send i{position:absolute;inset:0;background:rgba(255,255,255,.22);transform-origin:left;transform:scaleX(0)}
@@ -219,7 +219,14 @@
   .sh.cr{width:26px;height:25px;background:#1F3F94;color:#FFD84A;clip-path:polygon(50% 0,100% 28%,86% 100%,14% 100%,0 28%);padding-top:4px;font-size:10px}
   .sh.nm{padding:0 7px;border-radius:12px;font-size:11px}.sh.gsp{background:#0B6B3A;color:#FFD84A;box-shadow:inset 0 0 0 1.5px #FFD84A}.sh.tpk{background:#0B6B3A;color:#fff;box-shadow:inset 0 0 0 1.5px #fff}
   .sh.o{padding:0 7px;border-radius:5px;background:#fff;color:#000;height:22px}
-  .truckicon{width:30px;height:54px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))}
+  .truckicon{width:54px;height:108px;display:block}
+  .ic{width:1.15em;height:1.15em;vertical-align:-.2em;flex:none;display:inline-block}.ic.flip{transform:rotate(180deg)}.ic.ok{color:var(--green2)}.ic.bad{color:#FF6B63}.ic.amb{color:#FFC53D}.ic.turn .arw{stroke-width:7}
+  .pin .ic,#repgrid .ic,#ro-ic .ic,.ri .ic,#reportfab .ic{color:#fff}
+  #reportfab{display:grid;place-items:center;background:linear-gradient(#FF9A3D,#EC6A0E);border:3px solid #fff}#reportfab .ic{width:28px;height:28px}
+  #repgrid button b,#ro-ic{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font-size:25px;background-image:linear-gradient(rgba(255,255,255,.18),rgba(0,0,0,.16))}
+  #repgrid button{font-weight:600;font-size:13px;line-height:1.2;padding:13px 4px}
+  #soundbtn{display:grid;place-items:center;flex:none}.list .it .ic{font-size:17px}.list .it .ic .ic{width:18px;height:18px}
+  body.nav .maplibregl-ctrl-bottom-right{bottom:calc(172px + env(safe-area-inset-bottom))!important}
 </style>
 </head>
 <body>
@@ -324,6 +331,61 @@
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
+
+// ---------- icons ----------
+// One solid icon set for the whole app. Text in the code keeps its short symbols; this swaps them for the drawn icon before the screen paints,
+// so every phone shows the same picture instead of its own emoji.
+const IC = {
+  bridge:'<path d="M2 17V9.500h2.200A8 8 0 0 0 11 13V7h2v6a8 8 0 0 0 6.800-3.500H22V17h-2.500v3H17v-3H7v3H4.500v-3z"/>',
+  scale:'<path d="M11 3h2v2.200l5.500 1L22 14a3.700 3.700 0 0 1-7.200 0l2.400-5.900L13 7.300V18h4v2.500H7V18h4V7.300l-4.200.8L9.200 14A3.700 3.700 0 0 1 2 14l3.500-7.800 5.500-1zM5.600 9.800 4.100 13.500h3zM18.400 9.800l-1.500 3.700h3z"/>',
+  fuel:'<path d="M4 5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v7h1a2.500 2.500 0 0 1 2.500 2.500v2a1 1 0 0 0 2 0V10l-3-3 1.500-1.500 3.500 3.600v7.400a3 3 0 0 1-6 0v-2a.6.6 0 0 0-.5-.5h-1V21H4zm2.500.5V10h5V5.500z"/>',
+  dollar:'<path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m1.100 4v1.300c1.500.3 2.500 1.200 2.800 2.600l-2.200.5c-.2-.8-.8-1.200-1.700-1.200-1 0-1.600.4-1.600 1 0 .8.800 1 2.200 1.300 2 .5 3.500 1.200 3.500 3 0 1.600-1.200 2.600-3 2.900V18.700h-2v-1.300c-1.800-.3-2.900-1.300-3.200-2.900l2.300-.5c.2 1 .9 1.500 2 1.500s1.700-.4 1.700-1.100c0-.8-.8-1-2.300-1.400-1.900-.4-3.400-1.100-3.400-2.900 0-1.400 1.100-2.500 2.900-2.800V6z"/>',
+  closed:'<path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M6.500 10h11v4h-11z"/>',
+  warn:'<path fill-rule="evenodd" d="M10.300 3.500a2 2 0 0 1 3.400 0l8.600 14.700a2 2 0 0 1-1.700 3H3.400a2 2 0 0 1-1.700-3zM10.800 8.500l.4 6h1.600l.4-6zm1.200 7.300a1.400 1.400 0 1 0 0 2.800 1.400 1.400 0 0 0 0-2.800"/>',
+  truck:'<path fill-rule="evenodd" d="M1 6a1.500 1.500 0 0 1 1.500-1.500h11A1.500 1.500 0 0 1 15 6v1.500h3.300L23 12.200V17h-2a3 3 0 0 1-6 0H9.500a3 3 0 0 1-6 0H1zm16 3.500V12h3.400l-2.500-2.500zM6.500 15.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3m11.500 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3"/>',
+  park:'<path fill-rule="evenodd" d="M6 2h12a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4m2.500 4v12h2.700v-4h1.600a4 4 0 0 0 0-8zm2.700 2.400h1.400a1.600 1.600 0 0 1 0 3.200h-1.400z"/>',
+  check:'<path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m5.300 7.700-6.500 6.800-4.100-4 1.700-1.700 2.400 2.300 4.800-5.100z"/>',
+  up:'<path d="M2 10.500h4V21H2zM8 10l4-8a2.500 2.500 0 0 1 2.500 2.500V8.500H20a2 2 0 0 1 2 2.400l-1.600 8.300A2.300 2.300 0 0 1 18.200 21H8z"/>',
+  mic:'<path d="M12 2a3.500 3.500 0 0 1 3.500 3.500V11a3.500 3.500 0 0 1-7 0V5.500A3.500 3.500 0 0 1 12 2M5 11h2.200a4.800 4.800 0 0 0 9.600 0H19a7 7 0 0 1-5.900 6.900V22h-2.200v-4.100A7 7 0 0 1 5 11"/>',
+  sound:'<path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 8.500a5 5 0 0 1 0 7M18.700 5.800a9 9 0 0 1 0 12.400" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>',
+  mute:'<path d="M3 9h4l6-5v16l-6-5H3z"/><path d="m16.500 9.500 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>',
+  bell:'<path d="M12 2a1.500 1.500 0 0 1 1.500 1.500v.7A6.500 6.500 0 0 1 18.500 10.500V15l2 3h-17l2-3v-4.500a6.500 6.500 0 0 1 5-6.300v-.7A1.500 1.500 0 0 1 12 2M9.500 19.500h5a2.500 2.500 0 0 1-5 0"/>',
+  phone:'<path fill-rule="evenodd" d="M7.500 1.500h9a2 2 0 0 1 2 2v17a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-17a2 2 0 0 1 2-2M7.700 4.500v13h8.600v-13zM11 19h2v1.600h-2z"/>',
+  sleep:'<path d="M2 5h2.300v8H11V8h7a4 4 0 0 1 4 4v7h-2.300v-3H4.300v3H2zm5.500 2.500a2.200 2.200 0 1 1 0 4.400 2.200 2.200 0 0 1 0-4.400"/>',
+  signal:'<path d="M3 15h3v5H3zm5-4h3v9H8zm5-4h3v13h-3zm5-4h3v17h-3z"/>',
+  trash:'<path d="M9 2.500h6l1 2h4.500V7h-17V4.500H8zM5 8.500h14L18 21H6z"/>',
+  horn:'<path d="M20.500 3v15L13 14.700H11.500l1.200 5.300a1.200 1.200 0 0 1-1.200 1.500H9.300a1.200 1.200 0 0 1-1.200-1L6.900 14.700H6a4 4 0 0 1-4-4v-.4a4 4 0 0 1 4-4h7z"/><path d="M22 8.200a2.800 2.800 0 0 1 0 4.600z"/>',
+  traffic:'<path fill-rule="evenodd" d="M8.500 1.500h7A2.500 2.500 0 0 1 18 4v16a2.500 2.500 0 0 1-2.500 2.500h-7A2.500 2.500 0 0 1 6 20V4a2.500 2.500 0 0 1 2.500-2.500M12 4a2.100 2.100 0 1 0 0 4.200A2.100 2.100 0 0 0 12 4m0 5.900a2.100 2.100 0 1 0 0 4.200 2.100 2.100 0 0 0 0-4.200m0 5.900a2.100 2.100 0 1 0 0 4.200 2.100 2.100 0 0 0 0-4.200"/>',
+  coffee:'<path fill-rule="evenodd" d="M3 8h14.500v1H19a3.500 3.500 0 0 1 0 7h-1.900A5 5 0 0 1 12.500 19h-5A4.500 4.500 0 0 1 3 14.500zm14.500 3v3H19a1.500 1.500 0 0 0 0-3zM6.500 2.500h2v4h-2zm5 0h2v4h-2zM2.500 20.200h16v1.600h-16z"/>',
+  car:'<path fill-rule="evenodd" d="M6.200 5h11.600L20 10.700a2.300 2.300 0 0 1 1.500 2.200V20h-3.300v-2H5.800v2H2.500v-7.100A2.300 2.300 0 0 1 4 10.700zm1.500 2.200L6.500 10.500h11l-1.200-3.300zM6.300 12.700a1.400 1.400 0 1 0 0 2.800 1.400 1.400 0 0 0 0-2.800m11.400 0a1.400 1.400 0 1 0 0 2.800 1.400 1.400 0 0 0 0-2.800"/>',
+  walk:'<path d="M13.300 1.500a2.200 2.200 0 1 1 0 4.400 2.200 2.200 0 0 1 0-4.400M10.500 6.800l3 .2 2 3.700 3 1.100-.8 2.100-3.800-1.300-.9-1.400-.7 3.300 2.700 2.700.8 5.300-2.400.3-.8-4.700-3-2.900L8 22l-2.300-.8 2.200-6.900 1-4.500-1.400 1-.7 3-2.200-.5.900-3.900z"/>',
+  clock:'<path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m-1.200 4.500h2.300V12l3.600 2.200-1.200 1.900-4.700-2.900z"/>',
+  cloud:'<path d="M8.500 3a4.500 4.500 0 0 1 4.200 2.900A6 6 0 0 0 7 10.500a5 5 0 0 0-1.800.8A4.500 4.500 0 0 1 8.500 3M13 8a5 5 0 0 1 4.900 4H18a4.200 4.200 0 0 1 0 8.500H8a4 4 0 0 1 .2-8A5 5 0 0 1 13 8"/>',
+  shield:'<path fill-rule="evenodd" d="m12 2 8.500 3v6c0 5.500-3.500 9.300-8.500 11-5-1.700-8.500-5.500-8.500-11V5zm4.500 7.300-1.600-1.600-4 4.200-1.900-1.800-1.500 1.600 3.500 3.300z"/>',
+  sun:'<circle cx="12" cy="12" r="4.800"/><path d="M12 1.500v3m0 15v3M1.500 12h3m15 0h3M4.600 4.600l2.100 2.100m10.600 10.600 2.100 2.100m0-14.800-2.100 2.100M6.700 17.300l-2.100 2.100" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>',
+  police:'<path d="M6 17v-5a6 6 0 0 1 12 0v5zM4 18.500h16V22H4z"/><path d="M12 1v2.500M3.500 4.500l1.800 1.800M20.500 4.500l-1.800 1.800" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>',
+  inspect:'<path fill-rule="evenodd" d="M9 1.500h6v2h3a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2h3zm7.700 9.700-1.600-1.600-4.300 4.500-2-1.900-1.500 1.600 3.600 3.500z"/>',
+  crash:'<path d="m12 1.500 2.300 5.300 4.900-3-1 5.700 5.300.9-4.600 3.300 3.400 4.500-5.600-.3-.7 5.300L12 18.800 8 23.200l-.7-5.300-5.600.3 3.400-4.500L.5 10.400l5.300-.9-1-5.700 4.900 3z"/>',
+  wind:'<path d="M2 9h11.500A2.800 2.800 0 1 0 10.800 5.500M2 13.500h16.500a3 3 0 1 1-2.900 3.700M2 18h8.500a2.300 2.300 0 1 1-2.200 2.900" fill="none" stroke="currentColor" stroke-width="2.300" stroke-linecap="round"/>',
+  spark:'<path d="M10 3.500 12 9.500l6 2-6 2-2 6-2-6-6-2 6-2zM18.500 2l1 2.700 2.700 1-2.700 1-1 2.700-1-2.700-2.700-1 2.700-1zM18.500 15.500l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+  pin:'<path fill-rule="evenodd" d="M12 1.500a7.700 7.700 0 0 1 7.700 7.700c0 5.300-7.700 13.300-7.700 13.300S4.300 14.500 4.300 9.200A7.700 7.700 0 0 1 12 1.500m0 4.700a3 3 0 1 0 0 6 3 3 0 0 0 0-6"/>',
+  map:'<path fill-rule="evenodd" d="m2 5.500 6.500-3 7 3 6.500-3v16l-6.500 3-7-3-6.500 3zm7.200-.3v11.500l5.600 2.400V7.600z"/>',
+  dot:'<circle cx="12" cy="12" r="7"/>' };
+const svgIcon = (k, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${IC[k]}</svg>`;
+const SYM = { '🌉':'bridge','⚖':'scale','⛽':'fuel','💲':'dollar','⛔':'closed bad','⚠':'warn amb','🤖':'spark','✨':'spark','🚛':'truck','🅿':'park','✅':'check ok','👍':'up','👎':'up flip','🎙':'mic','🔊':'sound','🔔':'bell','🔇':'mute','📲':'phone','📱':'phone','😴':'sleep','📶':'signal','🗑':'trash','📣':'horn','🚦':'traffic','☕':'coffee','🚗':'car','🚶':'walk','🕘':'clock','⏱':'clock','⏳':'clock','🌦':'cloud','🛡':'shield','☀':'sun','🚓':'police','👮':'inspect','💥':'crash','🌬':'wind','📍':'pin','🛰':'map','🗺':'map','🔴':'dot bad' };
+const TURN = { '⬅':'TURN_LEFT','➡':'TURN_RIGHT','⬆':'STRAIGHT','↙':'SHARP_LEFT','↘':'SHARP_RIGHT','↖':'KEEP_LEFT','↗':'KEEP_RIGHT','↩':'MAKE_UTURN','🔄':'ROUNDABOUT_RIGHT','🏁':'ARRIVE' };
+const SYM_RE = new RegExp('(' + Object.keys(SYM).join('|') + '|🔄|🏁|[⬅➡⬆↙↘↖↗↩](?=\\uFE0F))\\uFE0F?', 'gu');
+function iconize(root){
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), hits = [];
+  if (root.nodeType === 3) hits.push(root); else while (w.nextNode()) hits.push(w.currentNode);
+  hits.forEach(n => { SYM_RE.lastIndex = 0; if (!n.parentNode || /^(SCRIPT|STYLE|TEXTAREA|OPTION|TITLE)$/.test(n.parentNode.nodeName) || !SYM_RE.test(n.data)) return;
+    const t = document.createElement('template'); let last = 0, h = ''; SYM_RE.lastIndex = 0;
+    n.data.replace(SYM_RE, (m, k, at) => { h += esc(n.data.slice(last, at)); last = at + m.length; if (TURN[k]) h += `<span class="ic turn">${arrow(TURN[k])}</span>`; else { const [a, c] = SYM[k].split(' '); h += svgIcon(a, c || ''); } return m; });
+    t.innerHTML = h + esc(n.data.slice(last)); n.replaceWith(t.content); });
+}
+addEventListener('DOMContentLoaded', () => { iconize(document.body);
+  new MutationObserver(l => l.forEach(m => m.type === 'characterData' ? iconize(m.target) : m.addedNodes.forEach(n => (n.nodeType === 1 && n.nodeName !== 'svg' || n.nodeType === 3) && iconize(n)))).observe(document.body, { childList:true, subtree:true, characterData:true }); });
+
 const esc = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const mi = m => (m / 1609.344).toFixed(m < 16093 ? 1 : 0) + ' mi';
 const hm = s => { const h = Math.floor(s/3600), m = Math.round((s%3600)/60); return (h ? h + ' h ' : '') + m + ' min'; };
@@ -1169,7 +1231,10 @@ const LANE = { STRAIGHT:'↑', SLIGHT_LEFT:'↖', LEFT:'↰', SHARP_LEFT:'↙', 
 const fmtD = m => m < 160 ? Math.max(10, Math.round(m * 3.28084 / 10) * 10) + ' ft' : (m / 1609.344 < 10 ? (m / 1609.344).toFixed(1) : Math.round(m / 1609.344)) + ' mi';
 const sayD = m => m < 160 ? Math.max(10, Math.round(m * 3.28084 / 50) * 50) + ' feet' : (m / 1609.344).toFixed(1).replace(/\.0$/, '') + ' miles';
 const lc = t => t ? t.charAt(0).toLowerCase() + t.slice(1) : t;
-const TRUCK_SVG = `<svg class="truckicon" viewBox="0 0 30 54"><rect x="3" y="16" width="24" height="36" rx="2" fill="#E8EEF8" stroke="#1B2A4A" stroke-width="1.5"/><rect x="5" y="2" width="20" height="13" rx="4" fill="#2F8CFF" stroke="#1B2A4A" stroke-width="1.5"/><rect x="8" y="4" width="14" height="5" rx="1.5" fill="#0B1220"/></svg>`;
+const TRUCK_SVG = `<svg class="truckicon" viewBox="0 0 60 120" aria-hidden="true"><defs><linearGradient id="tkT" x1="0" x2="1"><stop offset="0" stop-color="#C9D3E2"/><stop offset=".3" stop-color="#FFFFFF"/><stop offset=".7" stop-color="#FFFFFF"/><stop offset="1" stop-color="#AEBBCD"/></linearGradient><linearGradient id="tkC" x1="0" x2="1"><stop offset="0" stop-color="#1C4FB8"/><stop offset=".45" stop-color="#5C9BFF"/><stop offset="1" stop-color="#1A48A6"/></linearGradient><radialGradient id="tkH"><stop offset=".3" stop-color="#4C93FF" stop-opacity=".55"/><stop offset="1" stop-color="#4C93FF" stop-opacity="0"/></radialGradient></defs>
+  <ellipse cx="30" cy="62" rx="30" ry="58" fill="url(#tkH)"/><g fill="#0B1220"><rect x="10" y="17" width="5" height="11" rx="2"/><rect x="45" y="17" width="5" height="11" rx="2"/><rect x="9" y="90" width="5" height="18" rx="2"/><rect x="46" y="90" width="5" height="18" rx="2"/></g>
+  <path d="M15 12q1-8 15-8t15 8v23H15z" fill="url(#tkC)"/><path d="M18 17q12-6 24 0l-2 7H20z" fill="#0E1B33"/><path d="M21 17.500q5-2.300 9-2.300l-2 6.800h-6z" fill="#8FB8FF" opacity=".55"/><path d="M8.500 18h5v4h-5zM46.500 18h5v4h-5z" fill="#1A48A6"/><rect x="22" y="33" width="16" height="6" fill="#0B1220"/>
+  <rect x="12" y="38" width="36" height="74" rx="3" fill="url(#tkT)" stroke="#7D8CA3" stroke-width="1"/><path d="M18 42v66M30 42v66M42 42v66" stroke="#9AA8BC" stroke-width=".8" opacity=".6"/><rect x="14" y="109" width="8" height="3" fill="#E5483F"/><rect x="38" y="109" width="8" height="3" fill="#E5483F"/></svg>`;
 function bearingOf(a, b){ const R = Math.PI / 180, y = Math.sin((b[0]-a[0]) * R) * Math.cos(b[1] * R), x = Math.cos(a[1] * R) * Math.sin(b[1] * R) - Math.sin(a[1] * R) * Math.cos(b[1] * R) * Math.cos((b[0]-a[0]) * R); return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; }
 function navLoad(r){
   nav.route = r; nav.coords = r.coords; nav.cum = cumKm(r.coords); nav.total = nav.cum[nav.cum.length - 1];
@@ -1185,7 +1250,7 @@ async function navStart(src){
   if (r.br && r.br.red && !confirm(`This route passes under a bridge lower than your truck (${r.br.lowest}). Start anyway?`)) return;
   speak('Starting navigation.');
   Object.assign(nav, { on:true, tried:new Set(), src, follow:true, demoKm:0, lastFix:null, last:null });
-  navLoad(r); clearLayerMarkers(); clearTimeLabels(); clearBridgeWarnings(); document.body.classList.add('nav'); $('recenter').style.display = 'none';
+  navLoad(r); clearLayerMarkers(); clearTimeLabels(); clearBridgeWarnings(); document.body.classList.add('nav'); document.querySelectorAll('.maplibregl-ctrl-attrib').forEach(x => { x.classList.remove('maplibregl-compact-show'); x.removeAttribute('open'); });   // folds into the (i) button while driving $('recenter').style.display = 'none';
   try { if (navigator.wakeLock) nav.wake = await navigator.wakeLock.request('screen'); } catch(_){}
   const first = nav.ins.find(i => !/^DEPART/.test(i.man)) || nav.ins[0];
   const intro = `Starting route to ${state.dest.label}. ${hm(r.secs)}. ` + (first ? 'Then ' + lc(first.msg) + '.' : '');
@@ -1284,23 +1349,23 @@ function drawAhead(){
   document.querySelectorAll('#aheadtabs button').forEach(b => b.classList.toggle('on', b.dataset.a === aheadTab));
   $('aheadlist').innerHTML = aheadTab === 'turns'
     ? nav.ins.slice(nav.k + 1).map((i, n) => `<div class="an">${arrow(i.man)}<div><b>${fmtD(i.off - nav.ins[nav.k + n].off)}</b><div class="rl">${roadLine(i)}</div></div><div class="tg">${turnTags(i)}</div></div>`).join('') || '<p>This is the last turn.</p>'
-    : reps.map(x => `<div class="an"><span class="ri" style="background:${TYPES[x.r.type].color}">${TYPES[x.r.type].icon}</span><div><b>${fmtD((x.pr.km - nav.here) * 1000)}</b><div class="rl"><span class="rw">${esc(repName(x.r))}${x.r.cloud && !x.r.confirmed ? ', unconfirmed' : ''}</span></div></div></div>`).join('') || '<p>No driver reports ahead on this route.</p>';
+    : reps.map(x => `<div class="an"><span class="ri" style="background:${TYPES[x.r.type].deep || TYPES[x.r.type].color}">${TYPES[x.r.type].icon}</span><div><b>${fmtD((x.pr.km - nav.here) * 1000)}</b><div class="rl"><span class="rw">${esc(repName(x.r))}${x.r.cloud && !x.r.confirmed ? ', unconfirmed' : ''}</span></div></div></div>`).join('') || '<p>No driver reports ahead on this route.</p>';
 }
 $('navtop').onclick = () => { if (!nav.on || nav.k == null) return; aheadKey = ''; drawAhead(); $('ahead').classList.add('open'); $('aheadlist').scrollTop = 0; };
 $('aheadclose').onclick = () => $('ahead').classList.remove('open');
 document.querySelectorAll('#aheadtabs button').forEach(b => b.onclick = () => { aheadTab = b.dataset.a; drawAhead(); $('aheadlist').scrollTop = 0; });
 
 // ---------- driver reports (shared, Waze-style) ----------
-const TYPES = { police:{ label:'Police', icon:'🚓', color:'#2F8CFF', ttl:30 }, dot:{ label:'DOT inspection', icon:'👮', color:'#2F8CFF', ttl:30 }, traffic:{ label:'Traffic jam', icon:'🚦', color:'#FF8A3D', ttl:30 },
-  crash:{ label:'Crash', icon:'💥', color:'#FF5A5A', ttl:90 }, hazard:{ label:'Hazard', icon:'⚠️', color:'#FFC53D', ttl:60 }, parking:{ label:'Parking full', icon:'🅿️', color:'#A78BFA', ttl:45 },
-  weather:{ label:'Wind / ice', icon:'🌬️', color:'#5CD3FF', ttl:120 }, closure:{ label:'Road closed', icon:'⛔', color:'#FF8A3D', ttl:240 },
-  weigh_open:{ label:'Scale open', icon:'⚖️', color:'#E5483F', ttl:60 }, weigh_closed:{ label:'Scale closed', icon:'⚖️', color:'#4ED08A', ttl:60 } };
+const TYPES = { police:{ label:'Police', icon:'🚓', color:'#2F8CFF', ttl:30 }, dot:{ label:'DOT inspection', icon:'👮', color:'#2F8CFF', deep:'#4650C8', ttl:30 }, traffic:{ label:'Traffic jam', icon:'🚦', color:'#FF8A3D', deep:'#E56A12', ttl:30 },
+  crash:{ label:'Crash', icon:'💥', color:'#FF5A5A', ttl:90 }, hazard:{ label:'Hazard', icon:'⚠️', color:'#FFC53D', deep:'#D98A00', ttl:60 }, parking:{ label:'Parking full', icon:'🅿️', color:'#A78BFA', ttl:45 },
+  weather:{ label:'Wind / ice', icon:'🌬️', color:'#5CD3FF', deep:'#0E8FBF', ttl:120 }, closure:{ label:'Road closed', icon:'⛔', color:'#FF8A3D', deep:'#C92F2F', ttl:240 },
+  weigh_open:{ label:'Scale open', icon:'⚖️', color:'#E5483F', ttl:60 }, weigh_closed:{ label:'Scale closed', icon:'⚖️', color:'#4ED08A', deep:'#138A4F', ttl:60 } };
 const SB_URL = 'https://piqvipmfmtoaiuffhula.supabase.co', SB_KEY = 'sb_publishable_UeGz5ItzKRTDIgSM6912lQ_YhHSwPDR';
 const cloud = { sb:null, user:null, profile:null, reps:[], ok:null, voted:{} };
 try { if (window.supabase) cloud.sb = window.supabase.createClient(SB_URL, SB_KEY); } catch(_){}
 const localReps = () => { try { return JSON.parse(localStorage.getItem('btnav_reports') || '[]').filter(r => r.expires > Date.now()); } catch(_){ return []; } };
 const saveLocal = r => { try { localStorage.setItem('btnav_reports', JSON.stringify(r)); } catch(_){} };
-Object.entries(TYPES).forEach(([k, t]) => { const b = document.createElement('button'); b.innerHTML = `<b>${t.icon}</b>${t.label}`; b.onclick = () => S.fQuick ? askDetail(k) : (closeRep(), reportHere(k)); $('repgrid').appendChild(b); });
+Object.entries(TYPES).forEach(([k, t]) => { const b = document.createElement('button'); b.innerHTML = `<b style="background-color:${t.deep || t.color}">${t.icon}</b>${t.label}`; b.onclick = () => S.fQuick ? askDetail(k) : (closeRep(), reportHere(k)); $('repgrid').appendChild(b); });
 $('reportfab').onclick = () => { closeRep(); $('sayit').hidden = !(Rec && S.fVoice); $('repmode').innerHTML = cloud.user ? 'Shared live with all drivers.' : cloud.ok ? '<span style="color:var(--amber)">Saved on this device only.</span> <button class="link" onclick="openAccount()">Sign in to share</button>' : ''; $('repsheet').classList.add('open'); };
 // Waze-style second step: pick a detail, or do nothing and it sends by itself after 3 seconds.
 const SUBS = { police:['Visible','Hidden','Other side'], dot:['Checking trucks','Other side'], crash:['Minor','Major','Other side'], traffic:['Slow','Heavy','Standstill'],
@@ -1311,7 +1376,7 @@ async function askDetail(type){
   const t = TYPES[type], at = await hereNow();   // the place is fixed at the first tap, not 3 seconds later
   if (!at) { closeRep(); return toast('Turn on location: reports must come from where you are.', 'var(--red)'); }
   const heading = headingNow(), send = detail => { closeRep(); reportHere(type, { at, heading, detail }); };
-  $('ro-ic').textContent = t.icon; $('ro-t').textContent = t.label;
+  $('ro-ic').textContent = t.icon; $('ro-ic').style.backgroundColor = t.deep || t.color; $('ro-t').textContent = t.label;
   $('ro-list').innerHTML = ''; (SUBS[type] || []).forEach(d => { const b = document.createElement('button'); b.textContent = d; b.onclick = () => send(d); $('ro-list').appendChild(b); });
   $('ro-send').querySelector('span').textContent = 'Send now'; $('ro-send').onclick = () => send(''); $('ro-no').onclick = closeRep;
   $('repsheet').classList.add('open', 'ask'); $('repopts').hidden = false; void $('ro-send').offsetWidth; $('ro-send').classList.add('run');
@@ -1392,7 +1457,7 @@ function renderReports(){
   Object.keys(state.markers).forEach(id => { if (!reps.find(r => r.id === id)) { state.markers[id].remove(); delete state.markers[id]; } });
   reps.forEach(r => { const t = TYPES[r.type];
     const html = `<b>${t.icon} ${esc(repName(r))}</b><br>${r.cloud ? (r.confirmed ? '✅ confirmed' : '⏳ unconfirmed') + ' · by ' + esc(r.by || 'a driver') + ' (' + esc(r.rank || 'Rookie') + ')' : r.queued ? '📶 waiting for signal' : '📱 this device only'}<br>Expires in ${fmtLeft(r.expires - now)} · 👍 ${r.ups}${r.mine ? `<br><span class="muted">Your report</span><br><button onclick="removeMine('${r.id}')">🗑 Remove my report</button>` : ''}${!r.cloud ? `<br><button onclick="removeMine('${r.id}')">🗑 Remove</button>` : ''}${r.cloud && !r.mine ? (cloud.user ? `<br><button onclick="vote('${r.id}',true)">👍 Still there</button><button onclick="vote('${r.id}',false)">👎 Not there</button>` : `<br><button onclick="openAccount()">Sign in to confirm or dismiss</button>`) : ''}`;
-    if (!state.markers[r.id]) { const el = document.createElement('div'); el.className = 'pin' + (r.cloud && !r.confirmed ? ' unconf' : ''); el.style.background = t.color; el.textContent = t.icon;
+    if (!state.markers[r.id]) { const el = document.createElement('div'); el.className = 'pin' + (r.cloud && !r.confirmed ? ' unconf' : ''); el.style.background = t.deep || t.color; el.textContent = t.icon;
       state.markers[r.id] = new maplibregl.Marker({ element:el }).setLngLat([r.lon, r.lat]).setPopup(new maplibregl.Popup({ offset:16 }).setHTML(html)).addTo(map); }
     else { state.markers[r.id].getPopup().setHTML(html); state.markers[r.id].getElement().classList.toggle('unconf', !!(r.cloud && !r.confirmed)); } });
   closureCheck();
