@@ -132,6 +132,14 @@
   #repgrid button b{font-size:28px}
   @media (min-width:900px){#repsheet{left:auto;right:16px;bottom:16px;width:420px;border-radius:16px}}
 
+  #repsheet.ask #repgrid,#repsheet.ask #sayit{display:none}
+  #repopts #ro-ic{font-size:34px}#repopts h3{margin:0}
+  #ro-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:14px 0}
+  #ro-list button{background:var(--card2);border:2px solid var(--line);border-radius:14px;min-height:58px;font-weight:700;font-size:16px}
+  #ro-send{position:relative;overflow:hidden}#ro-send i{position:absolute;inset:0;background:rgba(255,255,255,.22);transform-origin:left;transform:scaleX(0)}
+  #ro-send.run i{transform:scaleX(1);transition:transform 3s linear}#ro-send span{position:relative}
+  #ro-no{width:100%;margin-top:8px;background:var(--card2)}
+
   /* navigation mode */
   body.nav #top,body.nav #sheet,body.nav #fabs{display:none}
   #navtop{display:none;position:fixed;top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;z-index:30;background:var(--sign);border-radius:14px;padding:12px 14px;box-shadow:0 0 0 3px var(--sign),inset 0 0 0 3px #F3F5F0,0 8px 22px rgba(0,0,0,.55)}
@@ -232,6 +240,7 @@
   <div class="row" style="justify-content:space-between"><h3 style="margin:0">What do you see?</h3><button id="repclose" style="font-size:22px;color:var(--mute)">✕</button></div>
   <div class="muted">Reported where you are now. <span id="repmode"></span></div>
   <div id="repgrid"></div>
+  <div id="repopts" hidden><div class="row"><b id="ro-ic"></b><h3 id="ro-t"></h3></div><div id="ro-list"></div><button id="ro-send" class="bigbtn"><i></i><span></span></button><button id="ro-no" class="btn2">Cancel</button></div>
 </div>
 
 <!-- profile -->
@@ -271,6 +280,9 @@
     <label class="f">EIA key (free from eia.gov/opendata, saved on this device only)</label><input id="s-eia" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your EIA key">
     <div class="muted" style="margin-top:6px">Shows the weekly regional diesel average where no driver has reported a price yet.</div>
   </div>
+  <div class="sec" id="trial"><h4>New features on trial</h4>
+    <div class="tog"><span>Report details, sent after 3 seconds</span><input id="t-fQuick" type="checkbox"></div>
+  </div>
   <div class="sec"><h4>Sound</h4>
     <div class="seg" id="soundSeg"><button data-s="all">🔊 All</button><button data-s="alerts">🔔 Alerts only</button><button data-s="mute">🔇 Mute</button></div>
   </div>
@@ -296,7 +308,8 @@ function toast(msg, col, ms){ const t = $('toast'); t.innerHTML = msg; t.style.b
 
 // ---------- settings (saved on this device) ----------
 const DEF = { mode:'truck', hft:13, hin:6, wt:80000, len:72, wid:8.5, haz:false, toll:false, hwy:false, hosh:11, hosm:0,
-  hbHours:10, hbEvery:3, hbLen:15, hbSleep:'Truck stops', hbMeals:'8 AM, 1 PM, 7 PM', eiaKey:'', sound:'all', sat:false, traffic:true };
+  hbHours:10, hbEvery:3, hbLen:15, hbSleep:'Truck stops', hbMeals:'8 AM, 1 PM, 7 PM', eiaKey:'', sound:'all', sat:false, traffic:true,
+  fQuick:true, fDir:true, fClose:true, fQueue:true, fVoice:true };
 let S = { ...DEF };
 try { S = { ...DEF, ...JSON.parse(localStorage.getItem('btnav_settings') || '{}') }; } catch(_){}
 const saveS = () => { try { localStorage.setItem('btnav_settings', JSON.stringify(S)); } catch(_){} };
@@ -321,6 +334,8 @@ document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => {
 $('setbtn').onclick = () => { fillSettings(); $('set').classList.add('open'); };
 const truckLabel = () => S.mode === 'truck' ? `${S.hft}′${S.hin}″ · ${(+S.wt).toLocaleString()} lb${S.haz ? ' · hazmat' : ''}` : S.mode === 'car' ? 'Car' : 'Walking';
 
+document.querySelectorAll('#trial input').forEach(el => { const k = el.id.slice(2); el.checked = S[k]; el.addEventListener('change', () => { S[k] = el.checked; saveS(); }); });
+
 // ---------- TomTom key (team key from the server) ----------
 let TT = '';
 const keyReady = fetch('/api/config').then(r => r.ok ? r.json() : {}).then(c => { TT = (c && c.key) || ''; }).catch(() => {});
@@ -340,7 +355,7 @@ const geo = new maplibregl.GeolocateControl({ positionOptions:{ enableHighAccura
 map.addControl(geo, 'bottom-right');
 document.querySelector('.maplibregl-ctrl-geolocate') && (document.querySelector('.maplibregl-ctrl-geolocate').parentElement.style.display = 'none');
 const state = { me:null, dest:null, from:null, routes:[], sel:0, via:[], markers:{}, tabCache:{} };
-geo.on('geolocate', p => { state.me = { lat:p.coords.latitude, lon:p.coords.longitude, label:'My location' }; });
+geo.on('geolocate', p => { state.me = { lat:p.coords.latitude, lon:p.coords.longitude, label:'My location', heading: p.coords.speed > 2 ? p.coords.heading : null }; });
 $('locbtn').onclick = () => geo.trigger();
 function setBase(){
   const src = map.getSource('base'); if (!src || !TT) return;
@@ -1189,20 +1204,45 @@ const cloud = { sb:null, user:null, profile:null, reps:[], ok:null, voted:{} };
 try { if (window.supabase) cloud.sb = window.supabase.createClient(SB_URL, SB_KEY); } catch(_){}
 const localReps = () => { try { return JSON.parse(localStorage.getItem('btnav_reports') || '[]').filter(r => r.expires > Date.now()); } catch(_){ return []; } };
 const saveLocal = r => { try { localStorage.setItem('btnav_reports', JSON.stringify(r)); } catch(_){} };
-Object.entries(TYPES).forEach(([k, t]) => { const b = document.createElement('button'); b.innerHTML = `<b>${t.icon}</b>${t.label}`; b.onclick = () => { $('repsheet').classList.remove('open'); reportHere(k); }; $('repgrid').appendChild(b); });
+Object.entries(TYPES).forEach(([k, t]) => { const b = document.createElement('button'); b.innerHTML = `<b>${t.icon}</b>${t.label}`; b.onclick = () => S.fQuick ? askDetail(k) : (closeRep(), reportHere(k)); $('repgrid').appendChild(b); });
 $('reportfab').onclick = () => { $('repmode').innerHTML = cloud.user ? 'Shared live with all drivers.' : cloud.ok ? '<span style="color:var(--amber)">Saved on this device only.</span> <button class="link" onclick="openAccount()">Sign in to share</button>' : ''; $('repsheet').classList.add('open'); };
-$('repclose').onclick = () => $('repsheet').classList.remove('open');
+// Waze-style second step: pick a detail, or do nothing and it sends by itself after 3 seconds.
+const SUBS = { police:['Visible','Hidden','Other side'], dot:['Checking trucks','Other side'], crash:['Minor','Major','Other side'], traffic:['Slow','Heavy','Standstill'],
+  hazard:['On the road','On the shoulder','Other side'], weather:['Wind','Ice','Fog'], closure:['All lanes','One direction'] };
+let askT = null;
+function closeRep(){ clearTimeout(askT); askT = null; $('repsheet').classList.remove('open', 'ask'); $('repopts').hidden = true; $('ro-send').classList.remove('run'); }
+async function askDetail(type){
+  const t = TYPES[type], at = await hereNow();   // the place is fixed at the first tap, not 3 seconds later
+  if (!at) { closeRep(); return toast('Turn on location: reports must come from where you are.', 'var(--red)'); }
+  const heading = headingNow(), send = detail => { closeRep(); reportHere(type, { at, heading, detail }); };
+  $('ro-ic').textContent = t.icon; $('ro-t').textContent = t.label;
+  $('ro-list').innerHTML = ''; (SUBS[type] || []).forEach(d => { const b = document.createElement('button'); b.textContent = d; b.onclick = () => send(d); $('ro-list').appendChild(b); });
+  $('ro-send').querySelector('span').textContent = 'Send now'; $('ro-send').onclick = () => send(''); $('ro-no').onclick = closeRep;
+  $('repsheet').classList.add('open', 'ask'); $('repopts').hidden = false; void $('ro-send').offsetWidth; $('ro-send').classList.add('run');
+  clearTimeout(askT); askT = setTimeout(() => send(''), 3000);
+}
+const headingNow = () => { const h = nav.on ? nav.bearing : state.me && state.me.heading; return h == null || isNaN(h) ? null : Math.round(h) % 360; };
+const repName = r => TYPES[r.type].label + (r.detail ? ' (' + r.detail.toLowerCase() + ')' : '');
+// Sends with details when the database has supabase/report_details.sql; otherwise the old way, so nothing breaks before it is run.
+async function sendReport(type, me, detail, heading){
+  const base = { p_type:type, p_lat:me.lat, p_lon:me.lon, p_my_lat:me.lat, p_my_lon:me.lon };
+  if (cloud.v2 !== false) { const x = await cloud.sb.rpc('submit_report_v2', { ...base, p_detail:detail || null, p_heading:heading });
+    if (!x.error || !/could not find the function|schema cache/i.test(x.error.message)) return x; cloud.v2 = false; }
+  return cloud.sb.rpc('submit_report', base);
+}
+$('repclose').onclick = closeRep;
 async function hereNow(){ if (nav.on && nav.last) return { lat:nav.last[1], lon:nav.last[0] }; return myPosOnce(); }
-async function reportHere(type){
-  const t = TYPES[type], me = await hereNow();
+async function reportHere(type, o = {}){
+  const t = TYPES[type], me = o.at || await hereNow(), detail = o.detail || '';
+  let heading = o.at ? o.heading : headingNow(); if (detail === 'Other side' && heading != null) heading = (heading + 180) % 360;
   if (!me) return toast('Turn on location: reports must come from where you are.', 'var(--red)');
   if (cloud.sb && cloud.user && cloud.ok) {
-    const { data, error } = await cloud.sb.rpc('submit_report', { p_type:type, p_lat:me.lat, p_lon:me.lon, p_my_lat:me.lat, p_my_lon:me.lon });
+    const { data, error } = await sendReport(type, me, detail, heading);
     if (error) return toast(`${t.icon} ${esc(error.message)}`, 'var(--red)');
     toast(data && data.merged ? `${t.icon} Already reported here: counted as a confirmation. +2` : `${t.icon} ${t.label} shared with all drivers. +5`, t.color); speak(t.label + ' reported.');
     cloudLoad(); loadProfile(); return;
   }
-  const l = localReps(); l.push({ id:'l' + Date.now(), type, lat:me.lat, lon:me.lon, expires:Date.now() + t.ttl * 60000, ups:0, downs:0 }); saveLocal(l); renderReports();
+  const l = localReps(); l.push({ id:'l' + Date.now(), type, detail, heading, lat:me.lat, lon:me.lon, expires:Date.now() + t.ttl * 60000, ups:0, downs:0 }); saveLocal(l); renderReports();
   toast(`${t.icon} ${t.label} saved on this device.${cloud.ok ? '<div><button onclick="openAccount()">Sign in to share it</button></div>' : ''}`, t.color, 7000); speak(t.label + ' reported.');
 }
 async function cloudLoad(){
@@ -1210,7 +1250,7 @@ async function cloudLoad(){
   const { data, error } = await cloud.sb.from('active_reports').select('*');
   if (error) { cloud.ok = false; return; }
   cloud.ok = true;
-  cloud.reps = (data || []).filter(r => TYPES[r.type]).map(r => ({ id:'c' + r.id, cid:r.id, cloud:true, type:r.type, lat:r.lat, lon:r.lon, expires:Date.parse(r.expires_at), ups:r.ups, downs:r.downs,
+  cloud.reps = (data || []).filter(r => TYPES[r.type]).map(r => ({ id:'c' + r.id, cid:r.id, cloud:true, type:r.type, detail:r.detail || '', heading:r.heading ?? null, lat:r.lat, lon:r.lon, expires:Date.parse(r.expires_at), ups:r.ups, downs:r.downs,
     confirmed:r.confirmed, by:r.reporter_handle, rank:r.reporter_rank, mine:!!(cloud.user && r.reporter === cloud.user.id) }));
   renderReports();
 }
@@ -1219,7 +1259,7 @@ function renderReports(){
   const now = Date.now(), reps = localReps().concat(cloud.reps).filter(r => r.expires > now); state.reps = reps;
   Object.keys(state.markers).forEach(id => { if (!reps.find(r => r.id === id)) { state.markers[id].remove(); delete state.markers[id]; } });
   reps.forEach(r => { const t = TYPES[r.type];
-    const html = `<b>${t.icon} ${t.label}</b><br>${r.cloud ? (r.confirmed ? '✅ confirmed' : '⏳ unconfirmed') + ' · by ' + esc(r.by || 'a driver') + ' (' + esc(r.rank || 'Rookie') + ')' : '📱 this device only'}<br>Expires in ${fmtLeft(r.expires - now)} · 👍 ${r.ups}${r.mine ? `<br><span class="muted">Your report</span><br><button onclick="removeMine('${r.id}')">🗑 Remove my report</button>` : ''}${!r.cloud ? `<br><button onclick="removeMine('${r.id}')">🗑 Remove</button>` : ''}${r.cloud && !r.mine ? (cloud.user ? `<br><button onclick="vote('${r.id}',true)">👍 Still there</button><button onclick="vote('${r.id}',false)">👎 Not there</button>` : `<br><button onclick="openAccount()">Sign in to confirm or dismiss</button>`) : ''}`;
+    const html = `<b>${t.icon} ${esc(repName(r))}</b><br>${r.cloud ? (r.confirmed ? '✅ confirmed' : '⏳ unconfirmed') + ' · by ' + esc(r.by || 'a driver') + ' (' + esc(r.rank || 'Rookie') + ')' : '📱 this device only'}<br>Expires in ${fmtLeft(r.expires - now)} · 👍 ${r.ups}${r.mine ? `<br><span class="muted">Your report</span><br><button onclick="removeMine('${r.id}')">🗑 Remove my report</button>` : ''}${!r.cloud ? `<br><button onclick="removeMine('${r.id}')">🗑 Remove</button>` : ''}${r.cloud && !r.mine ? (cloud.user ? `<br><button onclick="vote('${r.id}',true)">👍 Still there</button><button onclick="vote('${r.id}',false)">👎 Not there</button>` : `<br><button onclick="openAccount()">Sign in to confirm or dismiss</button>`) : ''}`;
     if (!state.markers[r.id]) { const el = document.createElement('div'); el.className = 'pin' + (r.cloud && !r.confirmed ? ' unconf' : ''); el.style.background = t.color; el.textContent = t.icon;
       state.markers[r.id] = new maplibregl.Marker({ element:el }).setLngLat([r.lon, r.lat]).setPopup(new maplibregl.Popup({ offset:16 }).setHTML(html)).addTo(map); }
     else { state.markers[r.id].getPopup().setHTML(html); state.markers[r.id].getElement().classList.toggle('unconf', !!(r.cloud && !r.confirmed)); } });
@@ -1246,7 +1286,7 @@ const warned = new Set(), asked = new Set();
 function reportAlerts(p){
   (state.reps || []).forEach(r => { const t = TYPES[r.type], km = Math.hypot((r.lon - p[0]) * 111.32 * Math.cos(p[1] * Math.PI / 180), (r.lat - p[1]) * 110.57);
     if (km <= 1.6 && !warned.has(r.id) && projectOn(nav.coords, null, [r.lon, r.lat]).off <= .1) { warned.add(r.id);
-      toast(`${t.icon} ${t.label} reported ahead · ${(km / 1.609).toFixed(1)} mi${r.cloud ? `<br><span style="font-weight:400;font-size:13px">${r.confirmed ? 'confirmed' : 'unconfirmed'} · ${esc(r.by || 'a driver')}</span>` : ''}`, t.color); speak(t.label + ' reported ahead.'); }
+      toast(`${t.icon} ${esc(repName(r))} reported ahead · ${(km / 1.609).toFixed(1)} mi${r.cloud ? `<br><span style="font-weight:400;font-size:13px">${r.confirmed ? 'confirmed' : 'unconfirmed'} · ${esc(r.by || 'a driver')}</span>` : ''}`, t.color); speak(repName(r) + ' reported ahead.'); }
     if (r.cloud && !r.mine && cloud.user && km <= .15 && !asked.has(r.id) && !cloud.voted[r.cid]) { asked.add(r.id);
       toast(`${t.icon} ${t.label}: still there?<div><button onclick="vote('${r.id}',true)">👍 Still there</button><button onclick="vote('${r.id}',false)">👎 Not there</button></div>`, t.color, 9000); } });
 }
