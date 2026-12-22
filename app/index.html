@@ -283,6 +283,7 @@
   <div class="sec" id="trial"><h4>New features on trial</h4>
     <div class="tog"><span>Report details, sent after 3 seconds</span><input id="t-fQuick" type="checkbox"></div>
     <div class="tog"><span>Alerts for my side of the road only</span><input id="t-fDir" type="checkbox"></div>
+    <div class="tog"><span>Route around confirmed road closures</span><input id="t-fClose" type="checkbox"></div>
   </div>
   <div class="sec"><h4>Sound</h4>
     <div class="seg" id="soundSeg"><button data-s="all">🔊 All</button><button data-s="alerts">🔔 Alerts only</button><button data-s="mute">🔇 Mute</button></div>
@@ -536,8 +537,9 @@ async function route(a, b, withIns, alts, avoidRects){
   if (params.travelMode !== 'pedestrian') { if (S.toll) qs.append('avoid', 'tollRoads'); if (S.hwy) qs.append('avoid', 'motorways'); }
   const locs = [a, ...state.via, b].map(p => `${(+p.lat).toFixed(6)},${(+p.lon).toFixed(6)}`).join(':');
   const url = `https://api.tomtom.com/routing/1/calculateRoute/${locs}/json?${qs}`;
-  const r = avoidRects && avoidRects.length
-    ? await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ avoidAreas:{ rectangles:avoidRects } }) })
+  const rects = [...(avoidRects || []), ...(state.closed || []).map(c => ({ southWestCorner:{ latitude:c.lat - .0005, longitude:c.lon - .0007 }, northEastCorner:{ latitude:c.lat + .0005, longitude:c.lon + .0007 } }))].slice(0, 10);
+  const r = rects.length
+    ? await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ avoidAreas:{ rectangles:rects } }) })
     : await fetch(url);
   if (!r.ok && ext && (r.status === 400 || r.status === 403)) { extOk = false; return route(a, b, withIns, alts, avoidRects); }
   if (!r.ok) { let m = ''; try { const j = await r.json(); m = (j.detailedError && j.detailedError.message) || (j.error && j.error.description) || ''; } catch(_){} throw new Error(m || 'HTTP ' + r.status); }
@@ -564,6 +566,31 @@ async function myPosOnce(){
   return new Promise(res => { if (!navigator.geolocation) return res(null);
     navigator.geolocation.getCurrentPosition(p => { state.me = { lat:p.coords.latitude, lon:p.coords.longitude, label:'My location' }; res(state.me); }, () => res(null), { enableHighAccuracy:true, timeout:10000, maximumAge:30000 }); });
 }
+// Only confirmed closures (or your own) may change a route. Every other report is an alert only.
+function closuresOn(coords, cum){
+  return !S.fClose ? [] : (state.reps || []).filter(r => r.type === 'closure' && (r.confirmed || r.mine || !r.cloud) && !(state.closed || []).some(c => c.id === r.id))
+    .map(r => ({ r, pr:projectOn(coords, cum, [r.lon, r.lat]) })).filter(x => x.pr.off <= .06 && sameWay(x.r, coords, x.pr.i));
+}
+async function avoidClosures(a, b, routes){
+  for (let pass = 0; pass < 3; pass++) {
+    const hits = new Map(); routes.forEach(r => closuresOn(r.coords, null).forEach(x => hits.set(x.r.id, x.r)));
+    if (!hits.size) break;
+    const before = state.closed; state.closed = before.concat([...hits.values()]);
+    try { routes = await route(a, b, true, 2); }
+    catch(_){ state.closed = before; toast('⛔ A road on this route is reported closed and no other truck route was found. Check before you go.', 'var(--red)', 9000); break; }
+  }
+  routes.forEach(r => r.closed = state.closed.length);
+  return routes;
+}
+// While driving: a new confirmed closure ahead finds another way. Each closure is tried once.
+async function closureCheck(){
+  if (!nav.on || nav.busy || !nav.last) return;
+  const here = projectOn(nav.coords, nav.cum, nav.last).km, hits = closuresOn(nav.coords, nav.cum).filter(x => x.pr.km > here + .2 && !nav.tried.has(x.r.id)).map(x => x.r);
+  if (!hits.length) return;
+  hits.forEach(r => nav.tried.add(r.id)); const before = state.closed; state.closed = before.concat(hits);
+  if (await navReroute(nav.last, 'Road closed ahead. Finding another way.')) toast('⛔ Road closed ahead. You are on a new route.', 'var(--orange)', 6000);
+  else { state.closed = before; toast('⛔ Road reported closed ahead, and no other truck route was found. Watch for signs.', 'var(--red)', 9000); }
+}
 let planSeq = 0;
 async function planRoute(){
   const seq = ++planSeq;
@@ -572,7 +599,10 @@ async function planRoute(){
   const b = state.dest;
   sheet(`<h3>Finding the safest route…</h3><div class="muted">${esc(truckLabel())}</div>`, 'min');
   try {
-    const routes = await route(a, b, true, 2);
+    state.closed = [];
+    let routes = await route(a, b, true, 2);
+    if (seq !== planSeq) return;
+    routes = await avoidClosures(a, b, routes);
     if (seq !== planSeq) return;
     state.a = a; state.routes = routes; state.sel = 0; state.tabCache = {}; state.scales = null; state.avoidTried = false;
     endMarkers.forEach(m => m.remove());
@@ -622,7 +652,7 @@ function routeCard(r, i){
     : br.orange ? `<span class="tag amber">🌉 fits · ${br.orange} tight bridge${br.orange > 1 ? 's' : ''} (lowest ${esc(br.lowest)})</span>` : `<span class="tag green">✅ No low bridges</span>`)
     + (br && br.unchecked ? `<span class="tag amber">⚠️ ${br.unchecked} stretch${br.unchecked > 1 ? 'es' : ''} not checked (bridge data did not load)</span>` : '');
   const fastest = state.routes.every(x => x.secs >= r.secs);
-  const detourTag = r.safeDetour ? '<span class="tag green">🛡️ Avoids low bridge</span>' : '';
+  const detourTag = (r.safeDetour ? '<span class="tag green">🛡️ Avoids low bridge</span>' : '') + (r.closed ? '<span class="tag green">⛔ Avoids closed road</span>' : '');
   return `<div class="rcard${i === state.sel ? ' sel' : ''}" data-r="${i}">
     <div class="t">${hm(r.secs)} <small>${mi(r.meters)} · arrive ${clock(r.secs)}</small></div>
     <div>${detourTag}${fastest && !r.safeDetour ? '<span class="tag green">Fastest</span>' : ''}${r.via.length ? `<span class="muted" style="margin-right:2px">via</span>${r.via.map(shield).join('')}` : ''}${r.delay >= 120 ? `<span class="tag amber">+${hm(r.delay)} traffic</span>` : '<span class="tag">light traffic</span>'}${brTag}</div></div>`;
@@ -1106,7 +1136,7 @@ async function navStart(src){
   const r = state.routes[state.sel]; if (!r) return;
   if (r.br && r.br.red && !confirm(`This route passes under a bridge lower than your truck (${r.br.lowest}). Start anyway?`)) return;
   speak('Starting navigation.');
-  Object.assign(nav, { on:true, src, follow:true, demoKm:0, lastFix:null, last:null });
+  Object.assign(nav, { on:true, tried:new Set(), src, follow:true, demoKm:0, lastFix:null, last:null });
   navLoad(r); clearLayerMarkers(); clearTimeLabels(); clearBridgeWarnings(); document.body.classList.add('nav'); $('recenter').style.display = 'none';
   try { if (navigator.wakeLock) nav.wake = await navigator.wakeLock.request('screen'); } catch(_){}
   const first = nav.ins.find(i => !/^DEPART/.test(i.man)) || nav.ins[0];
@@ -1264,6 +1294,7 @@ function renderReports(){
     if (!state.markers[r.id]) { const el = document.createElement('div'); el.className = 'pin' + (r.cloud && !r.confirmed ? ' unconf' : ''); el.style.background = t.color; el.textContent = t.icon;
       state.markers[r.id] = new maplibregl.Marker({ element:el }).setLngLat([r.lon, r.lat]).setPopup(new maplibregl.Popup({ offset:16 }).setHTML(html)).addTo(map); }
     else { state.markers[r.id].getPopup().setHTML(html); state.markers[r.id].getElement().classList.toggle('unconf', !!(r.cloud && !r.confirmed)); } });
+  closureCheck();
 }
 setInterval(renderReports, 15000);
 window.vote = async (id, up) => {
