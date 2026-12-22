@@ -700,15 +700,26 @@ async function avoidClosures(a, b, routes){
   routes.forEach(r => r.closed = state.closed.length);
   return routes;
 }
-// While driving: a new confirmed closure ahead finds another way. Each closure is tried once.
+// While driving: a new confirmed closure ahead. The driver decides whether to switch; nothing changes without a tap. Each closure is asked once.
+let closAsk = null;
 async function closureCheck(){
-  if (!nav.on || nav.busy || !nav.last) return;
-  const here = projectOn(nav.coords, nav.cum, nav.last).km, hits = closuresOn(nav.coords, nav.cum).filter(x => x.pr.km > here + .2 && !nav.tried.has(x.r.id)).map(x => x.r);
-  if (!hits.length) return;
-  hits.forEach(r => nav.tried.add(r.id)); const before = state.closed; state.closed = before.concat(hits);
-  if (await navReroute(nav.last, 'Road closed ahead. Finding another way.')) toast('⛔ Road closed ahead. You are on a new route.', 'var(--orange)', 6000);
-  else { state.closed = before; toast('⛔ Road reported closed ahead, and no other truck route was found. Watch for signs.', 'var(--red)', 9000); }
+  if (!nav.on || nav.busy || !nav.last || closAsk) return;
+  const here = projectOn(nav.coords, nav.cum, nav.last).km, found = closuresOn(nav.coords, nav.cum).filter(x => x.pr.km > here + .2 && !nav.tried.has(x.r.id));
+  if (!found.length) return;
+  found.forEach(x => nav.tried.add(x.r.id)); closAsk = found.map(x => x.r);
+  const mi = Math.min(...found.map(x => x.pr.km - here)) * 0.621371, far = mi < 1 ? 'less than a mile' : Math.round(mi) + ' mile' + (Math.round(mi) > 1 ? 's' : '');
+  toast(`⛔ Road reported closed ${far} ahead.<div><button onclick="closureYes()">Take new route</button><button onclick="closureNo()">Keep my route</button></div>`, 'var(--orange)', 30000);
+  speak('Road reported closed ahead. Take a new route?');
+  setTimeout(() => { if (closAsk) closAsk = null; }, 30000);   // no answer = keep the route
 }
+async function closureYes(){
+  const hits = closAsk; closAsk = null; $('toast').style.display = 'none';
+  if (!hits || !nav.on || !nav.last) return;
+  const before = state.closed; state.closed = before.concat(hits);
+  if (await navReroute(nav.last, 'Finding another way.')) toast('⛔ You are on a new route around the closed road.', 'var(--green2)', 6000);
+  else { state.closed = before; toast('⛔ No other truck route was found. Watch for signs.', 'var(--red)', 9000); }
+}
+function closureNo(){ closAsk = null; $('toast').style.display = 'none'; toast('Keeping your route. Watch for signs.', 'var(--amber)', 4000); }
 let planSeq = 0;
 async function planRoute(){
   const seq = ++planSeq;
