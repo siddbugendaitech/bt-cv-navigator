@@ -30,7 +30,7 @@
   select{background-color:var(--card2);color:var(--ink)}
   #map{position:fixed;inset:0}
   .maplibregl-ctrl-attrib{font-size:10px!important}
-  .maplibregl-ctrl-bottom-right{bottom:calc(var(--sheetH,140px) + 6px)!important}
+  .maplibregl-ctrl-bottom-left{bottom:calc(var(--sheetH,140px) + 6px)!important}
   .maplibregl-popup-content{background:var(--card);color:var(--ink);border-radius:12px;padding:10px 12px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.5)}
   .maplibregl-popup-tip{border-top-color:var(--card)!important;border-bottom-color:var(--card)!important}
   .maplibregl-popup-close-button{color:var(--mute);font-size:18px}
@@ -52,7 +52,7 @@
 
   /* floating buttons */
   #fabs{position:fixed;right:10px;top:calc(76px + env(safe-area-inset-top));z-index:15;display:flex;flex-direction:column;gap:10px}
-  #reportfab{position:fixed;left:12px;bottom:calc(var(--sheetH,140px) + 14px);z-index:16;width:60px;height:60px;border-radius:50%;background:var(--orange);font-size:26px;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+  #reportfab{position:fixed;right:10px;bottom:calc(var(--sheetH,140px) + 14px);z-index:16;width:62px;height:62px;border-radius:50%;background:var(--orange);color:#fff;border:1px solid rgba(255,255,255,.22);box-shadow:0 4px 18px rgba(0,0,0,.45);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:12px;font-weight:700;line-height:1.1}
   #recenter{display:none;position:fixed;right:12px;bottom:calc(var(--sheetH,140px) + 14px);z-index:16;background:var(--card);border-radius:24px;padding:12px 16px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.5)}
 
   .ico{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -73,8 +73,8 @@
     body.hasfrom #sheet{top:calc(140px + env(safe-area-inset-top))}
     #grab{display:none}
     #top{right:auto;width:400px}
-    .maplibregl-ctrl-bottom-right{bottom:6px!important}
-    #reportfab{left:430px;bottom:24px}
+    .maplibregl-ctrl-bottom-left{bottom:6px!important}
+    #reportfab{right:10px;bottom:24px}.maplibregl-ctrl-bottom-left{left:420px}body.nav .maplibregl-ctrl-bottom-left{left:0}
     #recenter{bottom:24px}
   }
   h3{margin:6px 0 10px;font-size:18px}
@@ -148,7 +148,8 @@
   #sayit{width:100%;margin-top:12px;background:var(--blue);color:#fff;font-size:17px;min-height:54px}#sayit.hear{background:var(--red)}
 
   /* navigation mode */
-  body.nav #top,body.nav #sheet,body.nav #fabs{display:none}
+  body.nav #top,body.nav #sheet,body.nav #trafbtn,body.nav #setbtn,body.nav #locbtn{display:none}
+  body.nav #fabs{top:auto;right:10px;bottom:calc(174px + env(safe-area-inset-bottom));z-index:29}
   #navtop{display:none;position:fixed;top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;z-index:30;background:var(--sign);border-radius:14px;padding:12px 14px;box-shadow:0 0 0 3px var(--sign),inset 0 0 0 3px #F3F5F0,0 8px 22px rgba(0,0,0,.55)}
   body.nav #navtop{display:block}
   #navtop .r1{display:flex;align-items:center;gap:12px}
@@ -187,7 +188,7 @@
   #limit.on{display:block}
   #roadpill{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(100px + env(safe-area-inset-bottom));z-index:31;background:rgba(14,22,40,.9);padding:6px 14px;border-radius:16px;font-weight:700;font-size:14px}
   body.nav #roadpill:not(:empty){display:block}
-  body.nav #reportfab{bottom:calc(96px + env(safe-area-inset-bottom));left:auto;right:12px}
+  body.nav #reportfab{bottom:calc(98px + env(safe-area-inset-bottom))}
   body.nav #recenter{right:auto;left:50%;transform:translateX(-50%);bottom:calc(150px + env(safe-area-inset-bottom));background:var(--blue);color:#fff;font-size:17px;padding:14px 22px;border-radius:28px;z-index:32;white-space:nowrap}
   #soundbtn{width:44px;height:44px;border-radius:50%;background:var(--card);font-size:20px}
   @media (min-width:900px){#navtop{right:auto;width:420px}}
@@ -222,11 +223,13 @@
   .truckicon{width:54px;height:108px;display:block}
   .ic{width:1.15em;height:1.15em;vertical-align:-.2em;flex:none;display:inline-block}.ic.flip{transform:rotate(180deg)}.ic.ok{color:var(--green2)}.ic.bad{color:#FF6B63}.ic.amb{color:#FFC53D}.ic.turn .arw{stroke-width:7}
   .pin .ic,#repgrid .ic,#ro-ic .ic,.ri .ic,#reportfab .ic{color:#fff}
-  #reportfab{display:grid;place-items:center;background:linear-gradient(#FF9A3D,#EC6A0E);border:3px solid #fff}#reportfab .ic{width:28px;height:28px}
+  #reportfab .ic{width:25px;height:25px}
+  #avatar{margin-right:7px}#compassbtn svg{width:30px;height:30px}#fabs #compassbtn.on{background:var(--card2);border-color:var(--ink)!important}
+  #fabs{align-items:center;width:62px}
   #repgrid button b,#ro-ic{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font-size:25px;background-image:linear-gradient(rgba(255,255,255,.18),rgba(0,0,0,.16))}
   #repgrid button{font-weight:600;font-size:13px;line-height:1.2;padding:13px 4px}
   #soundbtn{display:grid;place-items:center;flex:none}.list .it .ic{font-size:17px}.list .it .ic .ic{width:18px;height:18px}
-  body.nav .maplibregl-ctrl-bottom-right{bottom:calc(172px + env(safe-area-inset-bottom))!important}
+  body.nav .maplibregl-ctrl-bottom-left{bottom:calc(172px + env(safe-area-inset-bottom))!important}
 </style>
 </head>
 <body>
@@ -245,10 +248,11 @@
   <button class="roundbtn" id="satbtn" title="Satellite view" aria-label="Satellite view"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5M3 17l9 5 9-5"/></svg></button>
   <button class="roundbtn" id="trafbtn" title="Live traffic" aria-label="Live traffic"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="5"/><circle cx="12" cy="7.5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="12" cy="16.5" r="1.3"/></svg></button>
   <button class="roundbtn" id="setbtn" title="Settings" aria-label="Settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button>
+  <button class="roundbtn" id="compassbtn" aria-label="Point the map north"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500 16 12H8z" fill="#FF5A4F"/><path d="M12 21.500 8 12h8z" fill="#E8ECF2"/></svg></button>
   <button class="roundbtn" id="locbtn" title="My location" aria-label="My location"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/></svg></button>
 </div>
 
-<button id="reportfab" aria-label="Report">📣</button>
+<button id="reportfab" aria-label="Report"><svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10.300 3.500a2 2 0 0 1 3.400 0l8.600 14.700a2 2 0 0 1-1.700 3H3.400a2 2 0 0 1-1.700-3zM10.800 8.500l.4 6h1.600l.4-6zm1.200 7.300a1.400 1.400 0 1 0 0 2.800 1.400 1.400 0 0 0 0-2.800"/></svg><span>Report</span></button>
 <button id="recenter">◎ Re-center</button>
 
 <div id="sheet" class="min">
@@ -432,13 +436,16 @@ const keyReady = fetch('/api/config').then(r => r.ok ? r.json() : {}).then(c => 
 const tileUrl = () => S.sat ? `https://api.tomtom.com/map/1/tile/sat/main/{z}/{x}/{y}.jpg?key=${TT}` : `https://api.tomtom.com/map/1/tile/basic/night/{z}/{x}/{y}.png?key=${TT}&tileSize=256`;
 const map = new maplibregl.Map({ container:'map', style:{ version:8, glyphs:'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
   sources:{ base:{ type:'raster', tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize:256, attribution:'© OpenStreetMap contributors · © TomTom' } },
-  layers:[{ id:'base', type:'raster', source:'base' }] }, center:[-74.45, 40.5], zoom:9, attributionControl:{ compact:true } });
+  layers:[{ id:'base', type:'raster', source:'base' }] }, center:[-74.45, 40.5], zoom:9, attributionControl:false });
 window.btMap = map;
-// Compass: only show it when the map is turned or tilted (like Google Maps); facing north it would do nothing
-function compassVis(){ const g = document.querySelector('.maplibregl-ctrl-compass'); if (!g) return;
-  const show = Math.abs(map.getBearing()) > 1 || map.getPitch() > 1; g.parentElement.style.display = show ? '' : 'none'; }
+// Compass: at home it appears when the map is turned or tilted, and a tap points it north again.
+// While driving it switches between "your direction is up" and "north is up" (flat).
+function compassVis(){ const b = $('compassbtn'); b.firstElementChild.style.transform = `rotate(${-map.getBearing()}deg)`;
+  b.style.display = nav.on || Math.abs(map.getBearing()) > 1 || map.getPitch() > 1 ? '' : 'none'; b.classList.toggle('on', nav.on && !!nav.north); }
+$('compassbtn').onclick = () => { if (!nav.on) return map.easeTo({ bearing:0, pitch:0, duration:500 });
+  nav.north = !nav.north; toast(nav.north ? 'North is up' : 'Your direction is up', 'var(--blue)', 1500); resumeFollow(); compassVis(); };
 map.on('rotate', compassVis); map.on('pitch', compassVis); map.on('load', compassVis);
-map.addControl(new maplibregl.NavigationControl({ showZoom:false, visualizePitch:true }), 'bottom-right');
+map.addControl(new maplibregl.AttributionControl({ compact:true }), 'bottom-left');
 const geo = new maplibregl.GeolocateControl({ positionOptions:{ enableHighAccuracy:true }, trackUserLocation:true, showUserHeading:true });
 map.addControl(geo, 'bottom-right');
 document.querySelector('.maplibregl-ctrl-geolocate') && (document.querySelector('.maplibregl-ctrl-geolocate').parentElement.style.display = 'none');
@@ -1249,13 +1256,13 @@ function navLoad(r){
 }
 function navMarker(p, b){ if (!nav.marker) { const el = document.createElement('div'); el.innerHTML = TRUCK_SVG; nav.marker = new maplibregl.Marker({ element:el, rotationAlignment:'map', pitchAlignment:'map' }).setLngLat(p).addTo(map); } nav.marker.setLngLat(p).setRotation(b); }
 function navCamera(p, b, dur){ if (!nav.follow || nav.touching) return;   // never move the map under a finger
-  map.easeTo({ center:p, bearing:b, pitch:60, zoom:17, duration: dur ?? 900, offset:[0, Math.round(map.getContainer().clientHeight * .22)] }); }
+  map.easeTo({ center:p, bearing:nav.north ? 0 : b, pitch:nav.north ? 0 : 60, zoom:17, duration: dur ?? 900, offset:[0, Math.round(map.getContainer().clientHeight * .22)] }); }
 async function navStart(src){
   const r = state.routes[state.sel]; if (!r) return;
   if (r.br && r.br.red && !confirm(`This route passes under a bridge lower than your truck (${r.br.lowest}). Start anyway?`)) return;
   speak('Starting navigation.');
   Object.assign(nav, { on:true, tried:new Set(), src, follow:true, demoKm:0, lastFix:null, last:null });
-  navLoad(r); clearLayerMarkers(); clearTimeLabels(); clearBridgeWarnings(); document.body.classList.add('nav'); document.querySelectorAll('.maplibregl-ctrl-attrib').forEach(x => { x.classList.remove('maplibregl-compact-show'); x.removeAttribute('open'); });   // folds into the (i) button while driving $('recenter').style.display = 'none';
+  navLoad(r); clearLayerMarkers(); clearTimeLabels(); clearBridgeWarnings(); document.body.classList.add('nav'); compassVis(); document.querySelectorAll('.maplibregl-ctrl-attrib').forEach(x => { x.classList.remove('maplibregl-compact-show'); x.removeAttribute('open'); });   // folds into the (i) button while driving $('recenter').style.display = 'none';
   try { if (navigator.wakeLock) nav.wake = await navigator.wakeLock.request('screen'); } catch(_){}
   const first = nav.ins.find(i => !/^DEPART/.test(i.man)) || nav.ins[0];
   const intro = `Starting route to ${state.dest.label}. ${hm(r.secs)}. ` + (first ? 'Then ' + lc(first.msg) + '.' : '');
@@ -1339,7 +1346,7 @@ function navExit(){
   clearInterval(nav.timer); try { speechSynthesis.cancel(); } catch(_){}
   if (nav.wake) { nav.wake.release().catch(() => {}); nav.wake = null; }
   if (nav.marker) { nav.marker.remove(); nav.marker = null; }
-  clearInterval(nav.backT); document.body.classList.remove('nav'); $('recenter').style.display = 'none';
+  clearInterval(nav.backT); document.body.classList.remove('nav'); compassVis(); $('recenter').style.display = 'none';
   map.easeTo({ pitch:0, bearing:0, duration:600 });
   if (state.routes.length) { routeFirst = true; drawRoutes(true); routeSheet(); drawBridgeWarnings(); } else homeSheet();
 }
