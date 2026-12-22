@@ -474,7 +474,7 @@ $('trafbtn').onclick = () => { S.traffic = !S.traffic; saveS(); if (map.getLayer
 const FOLLOW_BACK_S = 5;
 function stopFollow(){
   if (!nav.on) return;
-  nav.follow = false; map.stop(); $('recenter').style.display = 'block'; armFollowBack();
+  nav.follow = false; $('recenter').style.display = 'block'; armFollowBack();
 }
 function armFollowBack(){
   clearInterval(nav.backT); if (!nav.on || nav.follow) return;
@@ -491,10 +491,14 @@ function resumeFollow(){
 }
 ['dragstart','zoomstart','rotatestart','pitchstart'].forEach(ev => map.on(ev, e => { if (e.originalEvent) stopFollow(); }));
 ['dragend','zoomend','rotateend','pitchend'].forEach(ev => map.on(ev, e => { if (e.originalEvent && nav.on && !nav.follow) armFollowBack(); }));
-const mapEl = map.getCanvasContainer();
-mapEl.addEventListener('touchstart', () => { nav.touching = true; }, { passive:true });
-mapEl.addEventListener('touchend', () => { nav.touching = false; if (nav.on && !nav.follow) armFollowBack(); }, { passive:true });
-mapEl.addEventListener('wheel', () => { if (nav.on) stopFollow(); }, { passive:true });
+// The moment a finger or the mouse goes down, hold the camera still. This runs before the map's own touch code (capture),
+// so stopping the camera here does not cancel the drag or pinch that is about to start.
+const mapEl = map.getContainer(), onMap = e => map.getCanvasContainer().contains(e.target);
+const hold = e => { if (!onMap(e)) return; if (nav.on && !nav.touching && nav.follow) map.stop(); nav.touching = true; };
+const letGo = e => { if (!nav.touching || (e.touches && e.touches.length)) return; nav.touching = false; if (nav.on && !nav.follow) armFollowBack(); };
+mapEl.addEventListener('touchstart', hold, { capture:true, passive:true }); mapEl.addEventListener('mousedown', hold, true);
+['touchend', 'touchcancel', 'mouseup'].forEach(ev => addEventListener(ev, letGo, { passive:true })); addEventListener('blur', () => letGo({}));
+mapEl.addEventListener('wheel', e => { if (nav.on && onMap(e)) stopFollow(); }, { capture:true, passive:true });
 $('recenter').onclick = resumeFollow;
 
 // ---------- bottom sheet ----------
@@ -1244,7 +1248,8 @@ function navLoad(r){
   map.getSource('route').setData(line(r.coords)); map.getSource('alts').setData({ type:'FeatureCollection', features:[] });
 }
 function navMarker(p, b){ if (!nav.marker) { const el = document.createElement('div'); el.innerHTML = TRUCK_SVG; nav.marker = new maplibregl.Marker({ element:el, rotationAlignment:'map', pitchAlignment:'map' }).setLngLat(p).addTo(map); } nav.marker.setLngLat(p).setRotation(b); }
-function navCamera(p, b, dur){ if (!nav.follow) return; map.easeTo({ center:p, bearing:b, pitch:60, zoom:17, duration: dur ?? 900, offset:[0, Math.round(map.getContainer().clientHeight * .22)] }); }
+function navCamera(p, b, dur){ if (!nav.follow || nav.touching) return;   // never move the map under a finger
+  map.easeTo({ center:p, bearing:b, pitch:60, zoom:17, duration: dur ?? 900, offset:[0, Math.round(map.getContainer().clientHeight * .22)] }); }
 async function navStart(src){
   const r = state.routes[state.sel]; if (!r) return;
   if (r.br && r.br.red && !confirm(`This route passes under a bridge lower than your truck (${r.br.lowest}). Start anyway?`)) return;
