@@ -1146,10 +1146,26 @@ function navUpdate(p, heading, speed){
   if (dist <= now && !nav.spoken[k + 'n']) { nav.spoken[k + 'n'] = nav.spoken[k + 'p'] = 1; speak(ins.msg || 'Continue', 'dir'); }
   else if (dist <= pre && dist > now && !nav.spoken[k + 'p']) { nav.spoken[k + 'p'] = 1; speak('In ' + sayD(dist) + ', ' + lc(ins.msg), 'dir'); }
 }
-async function navReroute(p){
-  nav.busy = true; nav.lastReroute = Date.now(); $('navmsg').textContent = 'Rerouting…'; speak('Rerouting.');
-  try { const [r] = await route({ lat:p[1], lon:p[0] }, state.dest, true, 0); r.br = state.routes[state.sel].br; navLoad(r); } catch(e){ toast('Reroute failed: ' + esc(e.message), 'var(--red)'); }
+// After a reroute, check the new road's bridges in the background and warn (or switch) while driving
+async function recheckBridges(){
+  const routes = state.routes;
+  try { await checkBridges(); } catch(_){ return; }
+  if (!nav.on) return;
+  const best = state.routes[state.sel]; if (!best || !best.br) return;
+  if (best !== nav.route) { nav.demoKm = 0; navLoad(best); }
+  else if (state.routes === routes) nav.br = best.br.items.filter(x => (x.sure && x.level !== 'green') || x.maybe);
+  if (best.br.red) { toast(`🌉 The new route has a bridge too low for your truck (${esc(best.br.lowest)}). Stop somewhere safe and plan another way.`, 'var(--red)', 9000); speak('Warning. The new route has a bridge too low for your truck.'); }
+  else if (best.br.unchecked) toast('🌉 Some bridges on the new route could not be checked. Watch the signs.', 'var(--amber)', 7000);
+}
+async function navReroute(p, why){
+  nav.busy = true; nav.lastReroute = Date.now(); $('navmsg').textContent = 'Rerouting…'; speak(why || 'Rerouting.');
+  let ok = false;
+  try { const a = { lat:p[1], lon:p[0], label:'My location' }, [r] = await route(a, state.dest, true, 0);
+    if (nav.on) { state.a = a; state.routes = [r]; state.sel = 0; state.tabCache = {}; state.scales = null; state.stops = null; state.avoidTried = false; nav.demoKm = 0; navLoad(r); ok = true; }
+  } catch(e){ toast('Reroute failed: ' + esc(e.message), 'var(--red)'); }
   nav.busy = false;
+  if (ok) recheckBridges();   // the new road can have different low bridges
+  return ok;
 }
 function navExit(){
   if (!nav.on) return; nav.on = false;
