@@ -284,6 +284,7 @@
     <div class="tog"><span>Report details, sent after 3 seconds</span><input id="t-fQuick" type="checkbox"></div>
     <div class="tog"><span>Alerts for my side of the road only</span><input id="t-fDir" type="checkbox"></div>
     <div class="tog"><span>Route around confirmed road closures</span><input id="t-fClose" type="checkbox"></div>
+    <div class="tog"><span>Keep reports made without signal and send them later</span><input id="t-fQueue" type="checkbox"></div>
   </div>
   <div class="sec"><h4>Sound</h4>
     <div class="seg" id="soundSeg"><button data-s="all">🔊 All</button><button data-s="alerts">🔔 Alerts only</button><button data-s="mute">🔇 Mute</button></div>
@@ -1263,12 +1264,32 @@ async function sendReport(type, me, detail, heading){
 }
 $('repclose').onclick = closeRep;
 async function hereNow(){ if (nav.on && nav.last) return { lat:nav.last[1], lon:nav.last[0] }; return myPosOnce(); }
+// No signal: keep the report on the phone, then send it with the place it was made. Too old to be useful = not sent.
+const netErr = e => /fetch|network|load failed|timed? ?out/i.test((e && e.message) || '');
+let flushing = false;
+async function flushQueue(){
+  if (flushing || !cloud.sb || !cloud.user || navigator.onLine === false) return;
+  const q = localReps().filter(r => r.queued); if (!q.length) return;
+  flushing = true; let sent = 0, old = 0; const drop = id => saveLocal(localReps().filter(x => x.id !== id));
+  try { for (const r of q) {
+    if (Date.now() - r.made > TYPES[r.type].ttl * 30000) { drop(r.id); old++; continue; }
+    const { error } = await sendReport(r.type, r, r.detail, r.heading);
+    if (error && netErr(error)) break;
+    drop(r.id); if (error) toast(`${TYPES[r.type].icon} ${esc(error.message)}`, 'var(--red)'); else sent++;
+  } } catch(_){} finally { flushing = false; }
+  if (sent) toast(`📶 Back online: ${sent} saved report${sent > 1 ? 's' : ''} sent.`, 'var(--green2)');
+  else if (old) toast('📶 Back online. A saved report was too old to send.', 'var(--amber)');
+  if (sent || old) { cloudLoad(); loadProfile(); }
+}
+addEventListener('online', flushQueue); setInterval(flushQueue, 30000);
 async function reportHere(type, o = {}){
   const t = TYPES[type], me = o.at || await hereNow(), detail = o.detail || '';
   let heading = o.at ? o.heading : headingNow(); if (detail === 'Other side' && heading != null) heading = (heading + 180) % 360;
   if (!me) return toast('Turn on location: reports must come from where you are.', 'var(--red)');
-  if (cloud.sb && cloud.user && cloud.ok) {
-    const { data, error } = await sendReport(type, me, detail, heading);
+  if (cloud.sb && cloud.user && (cloud.ok || (S.fQueue && cloud.ok !== false))) {
+    const { data, error } = S.fQueue && navigator.onLine === false ? { error:{ message:'network' } } : await sendReport(type, me, detail, heading);
+    if (error && S.fQueue && netErr(error)) { const l = localReps(); l.push({ id:'l' + Date.now(), type, detail, heading, lat:me.lat, lon:me.lon, made:Date.now(), queued:true, expires:Date.now() + t.ttl * 60000, ups:0, downs:0 }); saveLocal(l); renderReports();
+      toast(`${t.icon} No signal. Saved, and it will send when you are back online.`, 'var(--amber)', 6000); speak('Report saved.'); return; }
     if (error) return toast(`${t.icon} ${esc(error.message)}`, 'var(--red)');
     toast(data && data.merged ? `${t.icon} Already reported here: counted as a confirmation. +2` : `${t.icon} ${t.label} shared with all drivers. +5`, t.color); speak(t.label + ' reported.');
     cloudLoad(); loadProfile(); return;
@@ -1279,7 +1300,7 @@ async function reportHere(type, o = {}){
 async function cloudLoad(){
   if (!cloud.sb) return;
   const { data, error } = await cloud.sb.from('active_reports').select('*');
-  if (error) { cloud.ok = false; return; }
+  if (error) { if (!netErr(error)) cloud.ok = false; return; }
   cloud.ok = true;
   cloud.reps = (data || []).filter(r => TYPES[r.type]).map(r => ({ id:'c' + r.id, cid:r.id, cloud:true, type:r.type, detail:r.detail || '', heading:r.heading ?? null, lat:r.lat, lon:r.lon, expires:Date.parse(r.expires_at), ups:r.ups, downs:r.downs,
     confirmed:r.confirmed, by:r.reporter_handle, rank:r.reporter_rank, mine:!!(cloud.user && r.reporter === cloud.user.id) }));
@@ -1290,7 +1311,7 @@ function renderReports(){
   const now = Date.now(), reps = localReps().concat(cloud.reps).filter(r => r.expires > now); state.reps = reps;
   Object.keys(state.markers).forEach(id => { if (!reps.find(r => r.id === id)) { state.markers[id].remove(); delete state.markers[id]; } });
   reps.forEach(r => { const t = TYPES[r.type];
-    const html = `<b>${t.icon} ${esc(repName(r))}</b><br>${r.cloud ? (r.confirmed ? '✅ confirmed' : '⏳ unconfirmed') + ' · by ' + esc(r.by || 'a driver') + ' (' + esc(r.rank || 'Rookie') + ')' : '📱 this device only'}<br>Expires in ${fmtLeft(r.expires - now)} · 👍 ${r.ups}${r.mine ? `<br><span class="muted">Your report</span><br><button onclick="removeMine('${r.id}')">🗑 Remove my report</button>` : ''}${!r.cloud ? `<br><button onclick="removeMine('${r.id}')">🗑 Remove</button>` : ''}${r.cloud && !r.mine ? (cloud.user ? `<br><button onclick="vote('${r.id}',true)">👍 Still there</button><button onclick="vote('${r.id}',false)">👎 Not there</button>` : `<br><button onclick="openAccount()">Sign in to confirm or dismiss</button>`) : ''}`;
+    const html = `<b>${t.icon} ${esc(repName(r))}</b><br>${r.cloud ? (r.confirmed ? '✅ confirmed' : '⏳ unconfirmed') + ' · by ' + esc(r.by || 'a driver') + ' (' + esc(r.rank || 'Rookie') + ')' : r.queued ? '📶 waiting for signal' : '📱 this device only'}<br>Expires in ${fmtLeft(r.expires - now)} · 👍 ${r.ups}${r.mine ? `<br><span class="muted">Your report</span><br><button onclick="removeMine('${r.id}')">🗑 Remove my report</button>` : ''}${!r.cloud ? `<br><button onclick="removeMine('${r.id}')">🗑 Remove</button>` : ''}${r.cloud && !r.mine ? (cloud.user ? `<br><button onclick="vote('${r.id}',true)">👍 Still there</button><button onclick="vote('${r.id}',false)">👎 Not there</button>` : `<br><button onclick="openAccount()">Sign in to confirm or dismiss</button>`) : ''}`;
     if (!state.markers[r.id]) { const el = document.createElement('div'); el.className = 'pin' + (r.cloud && !r.confirmed ? ' unconf' : ''); el.style.background = t.color; el.textContent = t.icon;
       state.markers[r.id] = new maplibregl.Marker({ element:el }).setLngLat([r.lon, r.lat]).setPopup(new maplibregl.Popup({ offset:16 }).setHTML(html)).addTo(map); }
     else { state.markers[r.id].getPopup().setHTML(html); state.markers[r.id].getElement().classList.toggle('unconf', !!(r.cloud && !r.confirmed)); } });
@@ -1409,7 +1430,7 @@ async function loadBoard(){
   $('lboard').innerHTML = error ? '<div class="muted">Leaderboard not available.</div>' : (data || []).slice(0, 15).map((r, i) => `<div class="lb${cloud.user && r.id === cloud.user.id ? ' me' : ''}"><span>${i + 1}. ${r.is_dummy ? '🤖 ' : ''}${esc(r.handle)}<span class="rk">Lv ${r.level} · ${esc(r.rank)}</span></span><b>${(+r.points).toLocaleString()}</b></div>`).join('');
 }
 if (cloud.sb) {
-  cloud.sb.auth.onAuthStateChange((_e, s) => { cloud.user = s ? s.user : null; Object.values(state.markers).forEach(m => m.remove()); state.markers = {}; loadProfile(); cloudLoad(); if (cloud.user) $('prof').classList.remove('open'); if ($('prof').classList.contains('open')) loadBoard(); });
+  cloud.sb.auth.onAuthStateChange((_e, s) => { cloud.user = s ? s.user : null; Object.values(state.markers).forEach(m => m.remove()); state.markers = {}; loadProfile(); cloudLoad(); flushQueue(); if (cloud.user) $('prof').classList.remove('open'); if ($('prof').classList.contains('open')) loadBoard(); });
   cloud.sb.channel('reports-live').on('postgres_changes', { event:'*', schema:'public', table:'reports' }, () => { clearTimeout(cloud.t); cloud.t = setTimeout(cloudLoad, 400); }).subscribe();
   setInterval(cloudLoad, 30000);
 }
