@@ -30,33 +30,46 @@ async function groq(key, prompt){
       lastErr = 'empty answer';
     } else {
       lastErr = (j.error && j.error.message) || 'HTTP ' + r.status;
-      if (r.status !== 404 && r.status !== 400) break;   // only try the next model if this one doesn't exist
+      if (r.status === 401) break;   // bad key: every model would fail
     }
   }
   throw new Error('Groq: ' + lastErr);
 }
 
+// One request with a time limit, so a slow model can't use up the whole function time
+async function post(url, headers, body, ms){
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(url, { method:'POST', headers, body:JSON.stringify(body), signal:ctl.signal });
+        return { r, j: await r.json().catch(() => ({})) }; }
+  catch (e) { return { r:{ ok:false, status:0 }, j:{ error:{ message: e.name === 'AbortError' ? 'timed out' : e.message } } }; }
+  finally { clearTimeout(t); }
+}
+
 async function gemini(key, prompt){
-  // "-latest" aliases follow Google's current free Flash models, so the code keeps working when model names change
-  const models = [process.env.GEMINI_MODEL, 'gemini-flash-lite-latest', 'gemini-flash-latest'].filter(Boolean);
-  let lastErr = 'no model';
+  // Google's free models as of Dec 2026, highest free limits first. Each model has its OWN free limit,
+  // so when one is busy or out of free requests (429/503), the next one usually still works.
+  // A name Google doesn't know (404) is skipped too, so retired names do no harm. GEMINI_MODEL overrides.
+  const models = [...new Set([process.env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.6-flash',
+    'gemini-3.8-flash', 'gemini-flash-latest', 'gemini-4-hydrogen'].filter(Boolean))];
+  const tried = [], deadline = Date.now() + 40000;
   for (const m of models) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-      method: 'POST',
-      headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 700, temperature: 0.4 } })
-    });
-    const j = await r.json().catch(() => ({}));
+    if (Date.now() > deadline) break;
+    const { r, j } = await post(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,
+      { 'x-goog-api-key': key, 'content-type': 'application/json' },
+      // room for the model's own thinking plus a 6-bullet answer; too small a limit gives an empty reply
+      { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 2048, temperature: 0.4 } }, 15000);
     if (r.ok) {
-      const text = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map(p => p.text || '').join('').trim();
+      const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+      const text = parts.filter(p => !p.thought).map(p => p.text || '').join('').trim();
       if (text) return { text, model: m };
-      lastErr = 'empty answer';
-    } else {
-      lastErr = (j.error && j.error.message) || 'HTTP ' + r.status;
-      if (r.status !== 404 && r.status !== 400) break;   // only try the next model if this one doesn't exist
+      tried.push(m + ': empty answer');
+      continue;
     }
+    const msg = (j.error && j.error.message) || 'HTTP ' + r.status;
+    tried.push(m + ': ' + msg.slice(0, 120));
+    if (r.status === 401 || /API key not valid|API_KEY_INVALID/i.test(msg)) break;   // a bad key fails on every model
   }
-  throw new Error('Gemini: ' + lastErr);
+  throw new Error('Gemini: ' + tried.join('; '));
 }
 
 async function claude(key, prompt){

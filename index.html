@@ -1240,7 +1240,7 @@ $('askai').onclick = async () => {
     if (j.error === 'not_configured') { $('aiout').innerHTML = '<div class="aibox">🤖 AI is not connected yet. To turn it on for free, add a <b>GEMINI_API_KEY</b> (Google Gemini free tier, from aistudio.google.com) in Vercel. Until then, the break plan above is worked out by the app\'s own rules.</div>'; return; }
     if (!r.ok || !j.text) throw new Error(j.error || 'HTTP ' + r.status);
     $('aiout').innerHTML = '<div class="aibox">🤖 ' + j.text.replace(/</g, '&lt;') + '<div class="note" style="margin-top:6px">Answer by ' + (j.model || 'AI') + ' (Google Gemini free tier) · check before relying on it</div></div>';
-  } catch(e){ $('aiout').innerHTML = '<div class="aibox">🤖 AI not available here (' + e.message + '). Open the hosted link to use it.</div>'; }
+  } catch(e){ $('aiout').innerHTML = '<div class="aibox">🤖 The AI is busy right now. The break plan above already follows the federal rules. Try again in a minute.<div class="note" style="margin-top:6px">' + String(e.message).slice(0, 160).replace(/</g, '&lt;') + '</div></div>'; }
 };
 
 // ---------- Within-Factory Navigator: facility knowledge layer ----------
